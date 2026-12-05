@@ -1,0 +1,140 @@
+From 0420a077bf4c1eeae7acd7a8f5e3f87c1bc94f1d Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Sat, 5 Dec 2026 16:08:32 +0100
+Subject: [PATCH 09/18] CodyCam: take a picture on request
+
+CodyCam only captured on its timer, so there was no way to take one
+picture now. "Take picture now" (button and File menu, Alt-T) asks the
+video consumer for the next frame, which is saved and sent like a timed
+capture, with the same file name, format and output.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+Assisted-by: Claude Opus 5.5 (Anthropic)
+---
+ src/apps/codycam/CodyCam.cpp       | 24 +++++++++++++++++++++++-
+ src/apps/codycam/CodyCam.h         |  4 ++++
+ src/apps/codycam/VideoConsumer.cpp |  5 +++++
+ src/apps/codycam/VideoConsumer.h   |  2 ++
+ 4 files changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/src/apps/codycam/CodyCam.cpp b/src/apps/codycam/CodyCam.cpp
+index ed6f25f31a..74e877465b 100644
+--- a/src/apps/codycam/CodyCam.cpp
++++ b/src/apps/codycam/CodyCam.cpp
+@@ -441,6 +441,13 @@ VideoWindow::VideoWindow(const char* title, window_type type,
+ 
+ 	fMenu->AddSeparatorItem();
+ 
++	menuItem = new BMenuItem(B_TRANSLATE("Take picture now"),
++		new BMessage(msg_capture_now), 'T');
++	menuItem->SetTarget(this);
++	fMenu->AddItem(menuItem);
++
++	fMenu->AddSeparatorItem();
++
+ 	menuItem = new BMenuItem(B_TRANSLATE("Start video"),
+ 		new BMessage(msg_start), 'A');
+ 	menuItem->SetTarget(be_app);
+@@ -512,6 +519,12 @@ VideoWindow::MessageReceived(BMessage* message)
+ 	message->FindPointer((const char*)"source", (void**)&control);
+ 
+ 	switch (message->what) {
++		case msg_capture_now:
++			// with the current settings, like a timed capture
++			if (*fPortPtr)
++				write_port(*fPortPtr, CAPTURE_NOW, NULL, 0);
++			return;
++
+ 		case msg_filename:
+ 			if (control != NULL) {
+ 				strlcpy(fFtpInfo.fileNameText,
+@@ -668,11 +681,16 @@ VideoWindow::_BuildCaptureControls()
+ 	fCaptureRateSelector = new BMenuField("Rate", B_TRANSLATE("Rate:"),
+ 		fCaptureRateMenu);
+ 
++	fCaptureNowButton = new BButton("Capture now",
++		B_TRANSLATE("Take picture now"), new BMessage(msg_capture_now));
++	fCaptureNowButton->SetTarget(this);
++
+ 	BLayoutBuilder::Grid<>(controlsLayout)
+ 		.AddTextControl(fFileName, 0, 0)
+ 		.AddMenuField(fImageFormatSelector, 0, 1)
+ 		.AddMenuField(fCaptureRateSelector, 0, 2)
+-		.Add(BSpaceLayoutItem::CreateGlue(), 0, 3, 2, 1);
++		.Add(BSpaceLayoutItem::CreateGlue(), 0, 3, 2, 1)
++		.Add(fCaptureNowButton, 1, 4);
+ 
+ 	// FTP setup box
+ 	BGridLayout* ftpLayout = new BGridLayout(B_USE_DEFAULT_SPACING,
+@@ -875,6 +893,10 @@ VideoWindow::ToggleMenuOnOff()
+ 
+ 	item = fMenu->FindItem(msg_stop);
+ 	item->SetEnabled(!item->IsEnabled());
++
++	item = fMenu->FindItem(msg_capture_now);
++	item->SetEnabled(!item->IsEnabled());
++	fCaptureNowButton->SetEnabled(item->IsEnabled());
+ }
+ 
+ 
+diff --git a/src/apps/codycam/CodyCam.h b/src/apps/codycam/CodyCam.h
+index 742d9d51ad..3cc141af13 100644
+--- a/src/apps/codycam/CodyCam.h
++++ b/src/apps/codycam/CodyCam.h
+@@ -11,6 +11,7 @@
+ 
+ #include <Application.h>
+ #include <Box.h>
++#include <Button.h>
+ #include <Catalog.h>
+ #include <CheckBox.h>
+ #include <Locale.h>
+@@ -42,6 +43,8 @@ enum {
+ 	msg_passiveftp	= 'pasv',
+ 	msg_pswrd_text	= 'pstx',
+ 
++	msg_capture_now	= 'capn',
++
+ 	msg_start		= 'strt',
+ 	msg_stop		= 'stop',
+ 
+@@ -164,6 +167,7 @@ private:
+ 			BTextControl*	fPassword;
+ 			BTextControl*	fDirectory;
+ 			BCheckBox*		fPassiveFtp;
++			BButton*		fCaptureNowButton;
+ 			BBox*			fStatusBox;
+ 			BStringView*	fStatusLine;
+ 
+diff --git a/src/apps/codycam/VideoConsumer.cpp b/src/apps/codycam/VideoConsumer.cpp
+index 5c56f60d0b..6181ac01d8 100644
+--- a/src/apps/codycam/VideoConsumer.cpp
++++ b/src/apps/codycam/VideoConsumer.cpp
+@@ -241,6 +241,11 @@ VideoConsumer::HandleMessage(int32 message, const void* data, size_t size)
+ 				EventQueue()->AddEvent(event);
+ 			}
+ 			break;
++
++		case CAPTURE_NOW:
++			// taken by the next frame, unless a picture is still being saved
++			fTimeToFtp = true;
++			break;
+ 	}
+ 
+ 	return B_OK;
+diff --git a/src/apps/codycam/VideoConsumer.h b/src/apps/codycam/VideoConsumer.h
+index 0416e1cd4e..b27cd1bf31 100644
+--- a/src/apps/codycam/VideoConsumer.h
++++ b/src/apps/codycam/VideoConsumer.h
+@@ -32,6 +32,8 @@ typedef struct {
+ } ftp_msg_info;
+ 
+ #define FTP_INFO 0x60000001
++	// capture a picture with the next frame, besides the timed ones
++#define CAPTURE_NOW 0x60000002
+ 
+ class BStringView;
+ 
+-- 
+2.39.5
+

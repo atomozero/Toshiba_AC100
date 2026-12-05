@@ -123,6 +123,20 @@ cmds+=("cp -f :$ICU_HPKG $P/icu-57.2-1-arm.hpkg")
 if [ -n "${RELEASE:-}" ]; then
 	PP=$G/objects/haiku/arm/packaging/packages
 	export PACKAGE_TOOL=$T_TOOLS/package/package
+	# SYSTEM_PACKAGES=<folder> puts the haiku, haiku_datatranslators and
+	# haiku_loader packages of that folder in place of the ones of the image,
+	# e.g. those of the regular build (.../generated.arm-regular/objects/
+	# haiku/arm/packaging/packages): the image itself stays the minimum one,
+	# whose other packages HaikuPorts does not have for ARM
+	if [ -n "${SYSTEM_PACKAGES:-}" ]; then
+		for n in haiku haiku_datatranslators haiku_loader; do
+			old=$("$PACKAGE_TOOL" list -i "$PP/$n.hpkg" | sed -n 's/^\tversion: //p')
+			new=$("$PACKAGE_TOOL" list -i "$SYSTEM_PACKAGES/$n.hpkg" | sed -n 's/^\tversion: //p')
+			cmds+=("rm $P/$n-$old-arm.hpkg"
+				"cp -f :$SYSTEM_PACKAGES/$n.hpkg $P/$n-$new-arm.hpkg")
+		done
+		PP=$SYSTEM_PACKAGES
+	fi
 	base=("$PP/haiku.hpkg" "$PP/haiku_datatranslators.hpkg" "$PP/haiku_loader.hpkg"
 		"$G"/download/noto-*-any.hpkg "$(d16 zlib $R/zlib_bootstrap-1.3.2-1-arm.hpkg)"
 		"$(d16 bash $R/bash_bootstrap-5.3-1-arm.hpkg)"

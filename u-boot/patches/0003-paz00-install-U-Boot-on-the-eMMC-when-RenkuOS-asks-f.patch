@@ -1,0 +1,810 @@
+From eb705f804ee7deccaaf66a55eaedc5718bba770e Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Sat, 5 Dec 2026 15:57:44 +0100
+Subject: [PATCH] paz00: install U-Boot on the eMMC when RenkuOS asks for it
+
+The AC100 starts the bootloader its BCT lists, from the eMMC. To start
+U-Boot with the power button instead of over USB, U-Boot has to be in a
+boot partition and the BCT has to list it first; Haiku cannot reach the
+boot partitions, so the RenkuOS installer leaves a request on the EFI
+partition of the eMMC and U-Boot does the rest at the next start.
+
+The new "ac100_uboot" command, run as the preboot command, looks for
+ac100-uboot/request.txt on mmc 0:1. With it, and a u-boot.bin whose size
+and CRC-32 match the request, it reads the boot partitions and the start
+of the user area and builds, from the unit's own BCT, one that lists the
+new U-Boot (start of the second boot partition) first and the bootloader
+the unit started with second, as the fallback. Before anything is
+written it checks the signatures of the BCT and of each bootloader it
+lists (AES-CMAC under the zero key, developer mode), that U-Boot does not
+overlap a bootloader in use, and the planned result as the boot ROM will
+read it; the boot partitions are saved on the EFI partition. "check"
+stops there and saves the planned BCT; "install" writes U-Boot, then the
+BCT (first copy only: the boot ROM falls back to the other copies), reads
+each back, and checks everything again. An unchanged U-Boot is not
+written again. The request is removed and the outcome shown until a key
+is pressed.
+
+ac100_bct.c holds the BCT logic as plain C on buffers, so that a host
+test can check it against the BCTs that started an AC100.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ board/compal/paz00/Makefile      |   3 +
+ board/compal/paz00/ac100_bct.c   | 336 ++++++++++++++++++++++++++++++
+ board/compal/paz00/ac100_bct.h   |  63 ++++++
+ board/compal/paz00/ac100_uboot.c | 339 +++++++++++++++++++++++++++++++
+ 4 files changed, 741 insertions(+)
+ create mode 100644 board/compal/paz00/Makefile
+ create mode 100644 board/compal/paz00/ac100_bct.c
+ create mode 100644 board/compal/paz00/ac100_bct.h
+ create mode 100644 board/compal/paz00/ac100_uboot.c
+
+diff --git a/board/compal/paz00/Makefile b/board/compal/paz00/Makefile
+new file mode 100644
+index 00000000..4080bbc4
+--- /dev/null
++++ b/board/compal/paz00/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0+
++
++obj-y += ac100_bct.o ac100_uboot.o
+diff --git a/board/compal/paz00/ac100_bct.c b/board/compal/paz00/ac100_bct.c
+new file mode 100644
+index 00000000..c8896da3
+--- /dev/null
++++ b/board/compal/paz00/ac100_bct.c
+@@ -0,0 +1,336 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Copyright 2026, Andrea Bernardi
++ *
++ * Boot configuration table (BCT) of the Toshiba AC100, to start U-Boot from
++ * the eMMC: a new BCT that lists U-Boot, at the start of the second boot
++ * partition, as the first bootloader, and keeps the one the unit started
++ * with as the fallback.
++ *
++ * Plain C on buffers, with no U-Boot headers: U-Boot builds it into the
++ * "ac100_bct" command, and a test on the host checks it against the BCTs
++ * that started an AC100.
++ *
++ * What the Tegra 2 boot ROM expects (developer mode, as on the AC100):
++ * - it sees the first boot partition, the second and the user area as one
++ *   space of 16 KB blocks, and reads the BCT from block 0;
++ * - the BCT is signed with AES-CMAC under the zero key, over its bytes
++ *   16 to 4080; the signature is in bytes 0 to 16;
++ * - each bootloader is signed the same way, over its image padded with
++ *   0x80 and then zeros to a multiple of 16 bytes.
++ */
++
++#include "ac100_bct.h"
++
++#ifdef USE_HOSTCC
++#include <string.h>
++#else
++#include <linux/string.h>
++#endif
++
++#define BCT_SIZE		4080
++#define BCT_SECTOR		4096
++#define BCT_BLOCK_LOG2	36
++#define BCT_PAGE_LOG2	40
++#define BCT_USED		2704
++#define BCT_BL0			2708
++#define BL_SIZE			44
++#define BL_HASH			28
++#define BL_MAX			4
++#define LOAD_ADDRESS	0x108000
++
++struct bl_entry {
++	uint32_t version, block, page, length, load, entry, attribute;
++};
++
++
++static uint32_t get32(const uint8_t *p)
++{
++	return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
++}
++
++
++static void put32(uint8_t *p, uint32_t value)
++{
++	p[0] = value;
++	p[1] = value >> 8;
++	p[2] = value >> 16;
++	p[3] = value >> 24;
++}
++
++
++static void get_entry(const uint8_t *bct, int i, struct bl_entry *e)
++{
++	const uint8_t *p = bct + BCT_BL0 + BL_SIZE * i;
++
++	e->version = get32(p);
++	e->block = get32(p + 4);
++	e->page = get32(p + 8);
++	e->length = get32(p + 12);
++	e->load = get32(p + 16);
++	e->entry = get32(p + 20);
++	e->attribute = get32(p + 24);
++}
++
++
++/* AES-CMAC (RFC 4493) under the zero key */
++static void shift_left(const uint8_t *in, uint8_t *out)
++{
++	int i;
++
++	for (i = 0; i < 16; i++)
++		out[i] = (in[i] << 1) | (i < 15 ? in[i + 1] >> 7 : 0);
++	if (in[0] & 0x80)
++		out[15] ^= 0x87;
++}
++
++
++void ac100_cmac(const struct ac100_aes *aes, const uint8_t *data,
++		uint32_t length, uint8_t *mac)
++{
++	uint8_t l[16], k1[16], k2[16], x[16], last[16];
++	uint32_t blocks = (length + 15) / 16, i, j;
++	const uint8_t *p;
++
++	memset(x, 0, 16);
++	aes->encrypt(aes->context, x, l);
++	shift_left(l, k1);
++	shift_left(k1, k2);
++
++	if (blocks == 0)
++		blocks = 1;
++	p = data;
++	for (i = 0; i < blocks - 1; i++, p += 16) {
++		for (j = 0; j < 16; j++)
++			x[j] ^= p[j];
++		aes->encrypt(aes->context, x, x);
++	}
++	if (length != 0 && length % 16 == 0) {
++		for (j = 0; j < 16; j++)
++			last[j] = p[j] ^ k1[j];
++	} else {
++		uint32_t rest = length - (blocks - 1) * 16;
++
++		memset(last, 0, 16);
++		memcpy(last, p, rest);
++		last[rest] = 0x80;
++		for (j = 0; j < 16; j++)
++			last[j] ^= k2[j];
++	}
++	for (j = 0; j < 16; j++)
++		x[j] ^= last[j];
++	aes->encrypt(aes->context, x, mac);
++}
++
++
++/*
++ * CMAC of a bootloader image as the boot ROM computes it: the image padded
++ * with 0x80 and zeros to 16 bytes. Padded so, an image whose length is not a
++ * multiple of 16 ends in a full block, and CMAC itself adds nothing.
++ */
++static int bootloader_hash(const struct ac100_aes *aes,
++		const struct ac100_space *space, uint32_t offset, uint32_t length,
++		uint8_t *buffer, uint8_t *mac)
++{
++	uint32_t padded = length;
++
++	if (!space->read(space, offset, length, buffer))
++		return 0;
++	if (length % 16 != 0) {
++		buffer[length] = 0x80;
++		padded = (length + 16) & ~15u;
++		memset(buffer + length + 1, 0, padded - length - 1);
++	}
++	ac100_cmac(aes, buffer, padded, mac);
++	return 1;
++}
++
++
++/*
++ * Checks the signature of a BCT and of each bootloader it lists, read from
++ * the space the boot ROM sees. \a buffer must hold the longest bootloader
++ * plus 16 bytes.
++ */
++static const char *check_bct(const struct ac100_aes *aes, const uint8_t *bct,
++		const struct ac100_space *space, uint8_t *buffer)
++{
++	uint8_t mac[16];
++	struct bl_entry e;
++	uint32_t used, i;
++
++	if (get32(bct + BCT_BLOCK_LOG2) != 14 || get32(bct + BCT_PAGE_LOG2) != 9)
++		return "the BCT does not use 16 KB blocks of 512 byte pages";
++	ac100_cmac(aes, bct + 16, BCT_SIZE - 16, mac);
++	if (memcmp(mac, bct, 16) != 0)
++		return "the signature of the BCT is wrong";
++	used = get32(bct + BCT_USED);
++	if (used < 1 || used > BL_MAX)
++		return "the BCT lists no bootloader";
++	for (i = 0; i < used; i++) {
++		get_entry(bct, i, &e);
++		if (e.length == 0 || e.length > AC100_BL_MAX)
++			return "a bootloader of the BCT has a wrong length";
++		if (!bootloader_hash(aes, space, (e.block << 14) + (e.page << 9),
++				e.length, buffer, mac))
++			return "a bootloader of the BCT is outside the space read";
++		if (memcmp(mac, bct + BCT_BL0 + BL_SIZE * i + BL_HASH, 16) != 0)
++			return "the signature of a bootloader of the BCT is wrong";
++	}
++	return NULL;
++}
++
++
++static int overlaps(uint32_t start1, uint32_t length1, uint32_t start2,
++		uint32_t length2)
++{
++	return start1 < start2 + length2 && start2 < start1 + length1;
++}
++
++
++int ac100_bct_plan(const struct ac100_aes *aes,
++		const struct ac100_space *space, uint32_t boot_size,
++		const uint8_t *uboot, uint32_t uboot_length, uint8_t *new_bct,
++		uint8_t *new_boot1_start, uint32_t *new_boot1_length,
++		uint8_t *buffer, const char **message)
++{
++	uint8_t old_bct[BCT_SECTOR], mac[16];
++	struct bl_entry first, fallback;
++	uint32_t ours, used, i, blob, fallback_start;
++	int installed;
++
++	*message = NULL;
++	if (boot_size < (1 << 20) || boot_size % (1 << 14) != 0) {
++		*message = "unexpected size of the boot partitions";
++		return -1;
++	}
++	if (uboot_length == 0 || uboot_length + 16 > boot_size
++			|| uboot_length > AC100_BL_MAX) {
++		*message = "the U-Boot image has a wrong size";
++		return -1;
++	}
++	if (!space->read(space, 0, BCT_SECTOR, old_bct)) {
++		*message = "cannot read the BCT";
++		return -1;
++	}
++	*message = check_bct(aes, old_bct, space, buffer);
++	if (*message != NULL)
++		return -1;
++
++	/* U-Boot goes at the start of the second boot partition */
++	ours = boot_size >> 14;
++	used = get32(old_bct + BCT_USED);
++	get_entry(old_bct, 0, &first);
++	installed = first.block == ours && first.page == 0;
++	if (installed) {
++		if (used < 2) {
++			*message = "U-Boot is installed, but without a fallback";
++			return -1;
++		}
++		get_entry(old_bct, 1, &fallback);
++		memcpy(new_bct + BCT_BL0 + BL_SIZE,
++		       old_bct + BCT_BL0 + BL_SIZE, BL_SIZE);
++	} else {
++		fallback = first;
++		memcpy(new_bct + BCT_BL0 + BL_SIZE, old_bct + BCT_BL0, BL_SIZE);
++	}
++	fallback_start = (fallback.block << 14) + (fallback.page << 9);
++
++	/* the image, padded as the boot ROM hashes it, then to 512 bytes */
++	memcpy(new_boot1_start, uboot, uboot_length);
++	blob = uboot_length;
++	if (blob % 16 != 0) {
++		new_boot1_start[blob] = 0x80;
++		blob = (blob + 16) & ~15u;
++		memset(new_boot1_start + uboot_length + 1, 0,
++		       blob - uboot_length - 1);
++	}
++	ac100_cmac(aes, new_boot1_start, blob, mac);
++	memset(new_boot1_start + blob, 0, (blob + 511) / 512 * 512 - blob);
++	blob = (blob + 511) / 512 * 512;
++	*new_boot1_length = blob;
++
++	if (installed && first.length == uboot_length
++			&& memcmp(mac, old_bct + BCT_BL0 + BL_HASH, 16) == 0) {
++		/* the BCT was checked against what boot1 holds: same image */
++		*message = "this U-Boot is installed already";
++		return 1;
++	}
++
++	if (overlaps(boot_size, blob, fallback_start, fallback.length)) {
++		*message = "U-Boot would overwrite the fallback bootloader";
++		return -1;
++	}
++	for (i = 0; i < used; i++) {
++		struct bl_entry e;
++
++		get_entry(old_bct, i, &e);
++		if (installed && i == 0)
++			continue;
++		if (overlaps(boot_size, blob, (e.block << 14) + (e.page << 9),
++				e.length)) {
++			*message = "U-Boot would overwrite a bootloader of the BCT";
++			return -1;
++		}
++	}
++
++	/* the BCT of this unit, with U-Boot first and its fallback second */
++	memcpy(new_bct, old_bct, BCT_BL0);
++	memcpy(new_bct + BCT_BL0 + 2 * BL_SIZE, old_bct + BCT_BL0 + 2 * BL_SIZE,
++	       BCT_SECTOR - BCT_BL0 - 2 * BL_SIZE);
++	put32(new_bct + BCT_USED, 2);
++	put32(new_bct + BCT_BL0, 1);
++	put32(new_bct + BCT_BL0 + 4, ours);
++	put32(new_bct + BCT_BL0 + 8, 0);
++	put32(new_bct + BCT_BL0 + 12, uboot_length);
++	put32(new_bct + BCT_BL0 + 16, LOAD_ADDRESS);
++	put32(new_bct + BCT_BL0 + 20, LOAD_ADDRESS);
++	put32(new_bct + BCT_BL0 + 24, 0);
++	memcpy(new_bct + BCT_BL0 + BL_HASH, mac, 16);
++	ac100_cmac(aes, new_bct + 16, BCT_SIZE - 16, new_bct);
++	return 0;
++}
++
++
++/* The space the boot ROM will see once the new BCT and U-Boot are written */
++struct after_space {
++	struct ac100_space base;
++	const struct ac100_space *before;
++	const uint8_t *bct;
++	const uint8_t *boot1_start;
++	uint32_t boot1_length, boot_size;
++};
++
++
++static int read_after(const struct ac100_space *space, uint32_t offset,
++		uint32_t length, uint8_t *to)
++{
++	const struct after_space *after = (const struct after_space *)space;
++	uint32_t i;
++
++	if (!after->before->read(after->before, offset, length, to))
++		return 0;
++	for (i = 0; i < length; i++) {
++		uint32_t at = offset + i;
++
++		if (at < BCT_SECTOR)
++			to[i] = after->bct[at];
++		else if (at >= after->boot_size
++			 && at < after->boot_size + after->boot1_length)
++			to[i] = after->boot1_start[at - after->boot_size];
++	}
++	return 1;
++}
++
++
++const char *ac100_bct_verify(const struct ac100_aes *aes,
++		const struct ac100_space *before, uint32_t boot_size,
++		const uint8_t *new_bct, const uint8_t *new_boot1_start,
++		uint32_t new_boot1_length, uint8_t *buffer)
++{
++	struct after_space after = {
++		{ read_after }, before, new_bct, new_boot1_start,
++		new_boot1_length, boot_size
++	};
++
++	return check_bct(aes, new_bct, &after.base, buffer);
++}
+diff --git a/board/compal/paz00/ac100_bct.h b/board/compal/paz00/ac100_bct.h
+new file mode 100644
+index 00000000..f59a5cfe
+--- /dev/null
++++ b/board/compal/paz00/ac100_bct.h
+@@ -0,0 +1,63 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Copyright 2026, Andrea Bernardi
++ *
++ * BCT of the Toshiba AC100 that starts U-Boot from the eMMC (ac100_bct.c).
++ */
++
++#ifndef _AC100_BCT_H
++#define _AC100_BCT_H
++
++#ifdef USE_HOSTCC
++#include <stdint.h>
++#else
++#include <linux/types.h>
++#endif
++
++/* longest bootloader read; the stock one of the AC100 has 1066 KB */
++#define AC100_BL_MAX	(2 << 20)
++
++/* AES-128 under the zero key, one block */
++struct ac100_aes {
++	void (*encrypt)(void *context, const uint8_t *in, uint8_t *out);
++	void *context;
++};
++
++/*
++ * The space the boot ROM sees: first boot partition, second, user area.
++ * read() returns 0 if the range was not read (outside what is available).
++ */
++struct ac100_space {
++	int (*read)(const struct ac100_space *space, uint32_t offset,
++		    uint32_t length, uint8_t *to);
++};
++
++void ac100_cmac(const struct ac100_aes *aes, const uint8_t *data,
++		uint32_t length, uint8_t *mac);
++
++/*
++ * Makes the BCT (4096 bytes, \a new_bct) and the start of the second boot
++ * partition (\a new_boot1_start, U-Boot padded, \a new_boot1_length bytes)
++ * that start U-Boot and keep the unit's first bootloader as the fallback.
++ * \a buffer holds AC100_BL_MAX + 16 bytes. Returns 0 if they are to be
++ * written, 1 if this U-Boot is installed already, -1 with \a message if the
++ * eMMC is not as expected and nothing may be written.
++ */
++int ac100_bct_plan(const struct ac100_aes *aes,
++		   const struct ac100_space *space, uint32_t boot_size,
++		   const uint8_t *uboot, uint32_t uboot_length,
++		   uint8_t *new_bct, uint8_t *new_boot1_start,
++		   uint32_t *new_boot1_length, uint8_t *buffer,
++		   const char **message);
++
++/*
++ * Checks, as the boot ROM will, the space once the planned BCT and U-Boot
++ * are written. Returns NULL, or what is wrong.
++ */
++const char *ac100_bct_verify(const struct ac100_aes *aes,
++			     const struct ac100_space *before,
++			     uint32_t boot_size, const uint8_t *new_bct,
++			     const uint8_t *new_boot1_start,
++			     uint32_t new_boot1_length, uint8_t *buffer);
++
++#endif
+diff --git a/board/compal/paz00/ac100_uboot.c b/board/compal/paz00/ac100_uboot.c
+new file mode 100644
+index 00000000..5c8b25ad
+--- /dev/null
++++ b/board/compal/paz00/ac100_uboot.c
+@@ -0,0 +1,339 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Copyright 2026, Andrea Bernardi
++ *
++ * "ac100_uboot": installs U-Boot on the eMMC of the Toshiba AC100, when the
++ * RenkuOS installer asked for it, so that the AC100 starts it with the power
++ * button instead of over USB.
++ *
++ * The request is the file ac100-uboot/request.txt on the EFI partition of the
++ * eMMC (mmc 0:1), next to the U-Boot image ac100-uboot/u-boot.bin:
++ *
++ *	mode=check		or mode=install
++ *	size=<bytes of u-boot.bin, decimal>
++ *	crc32=<crc32 of u-boot.bin, hex>
++ *
++ * "check" saves the boot partitions and the BCT it would write in
++ * ac100-uboot/, and writes nothing else. "install" saves the boot partitions
++ * first, then writes U-Boot at the start of the second boot partition and
++ * the new BCT in the first sector of the first, reading each back, and
++ * checks the result as the boot ROM will (see ac100_bct.c). The BCT is
++ * written last: until then the AC100 starts as before. Either way the
++ * request is removed and the outcome shown, until a key is pressed.
++ */
++
++#include <blk.h>
++#include <command.h>
++#include <console.h>
++#include <fs.h>
++#include <mapmem.h>
++#include <stdio.h>
++#include <mmc.h>
++#include <time.h>
++#include <vsprintf.h>
++#include <linux/delay.h>
++#include <linux/string.h>
++#include <u-boot/crc.h>
++
++#include "ac100_bct.h"
++#include "uboot_aes.h"
++
++#define EMMC		0
++#define ESP		"0:1"
++#define DIR		"ac100-uboot/"
++#define USER_READ	(16 << 20)	/* start of the user area read */
++
++/* working memory, below where U-Boot relocates itself */
++#define RAM_UBOOT	0x02000000
++#define RAM_BOOT0	0x02400000
++#define RAM_BOOT1	0x02800000
++#define RAM_USER	0x02c00000
++#define RAM_NEW_BL	0x03c00000
++#define RAM_BUFFER	0x03e40000
++#define RAM_NEW_BCT	0x04080000
++#define RAM_CHECK	0x040c0000
++#define BOOT_MAX	(4 << 20)
++
++static u8 aes_key[AES256_EXPAND_KEY_LENGTH];
++
++static void zero_key_encrypt(void *context, const uint8_t *in, uint8_t *out)
++{
++	u8 block[16];
++
++	memcpy(block, in, 16);
++	aes_encrypt(AES128_KEY_LENGTH * 8, block, aes_key, out);
++}
++
++struct emmc_space {
++	struct ac100_space base;
++	const u8 *boot0, *boot1, *user;
++	u32 boot_size;
++};
++
++static int read_space(const struct ac100_space *space, uint32_t offset,
++		      uint32_t length, uint8_t *to)
++{
++	const struct emmc_space *s = (const struct emmc_space *)space;
++	u32 i;
++
++	for (i = 0; i < length; i++) {
++		u32 at = offset + i;
++
++		if (at < s->boot_size)
++			to[i] = s->boot0[at];
++		else if (at < 2 * s->boot_size)
++			to[i] = s->boot1[at - s->boot_size];
++		else if (at - 2 * s->boot_size < USER_READ)
++			to[i] = s->user[at - 2 * s->boot_size];
++		else
++			return 0;
++	}
++	return 1;
++}
++
++static int esp_read(const char *name, ulong address, loff_t max, loff_t *size)
++{
++	if (fs_set_blk_dev("mmc", ESP, FS_TYPE_FAT))
++		return -1;
++	if (fs_size(name, size) || *size > max)
++		return -1;
++	if (fs_set_blk_dev("mmc", ESP, FS_TYPE_FAT))
++		return -1;
++	return fs_read(name, address, 0, *size, size) ? -1 : 0;
++}
++
++static int esp_write(const char *name, ulong address, loff_t size)
++{
++	loff_t written;
++
++	if (fs_set_blk_dev("mmc", ESP, FS_TYPE_FAT))
++		return -1;
++	if (fs_write(name, address, 0, size, &written) || written != size)
++		return -1;
++	return 0;
++}
++
++static void esp_remove(const char *name)
++{
++	if (fs_set_blk_dev("mmc", ESP, FS_TYPE_FAT) == 0)
++		fs_unlink(name);
++}
++
++static int hw_read(int part, u32 sector, u32 count, ulong address)
++{
++	struct blk_desc *desc;
++
++	if (blk_select_hwpart_devnum(UCLASS_MMC, EMMC, part))
++		return -1;
++	desc = blk_get_devnum_by_uclass_id(UCLASS_MMC, EMMC);
++	if (!desc)
++		return -1;
++	return blk_dread(desc, sector, count, map_sysmem(address, 0)) == count
++		? 0 : -1;
++}
++
++static int hw_write(int part, u32 sector, u32 count, ulong address)
++{
++	struct blk_desc *desc;
++
++	if (blk_select_hwpart_devnum(UCLASS_MMC, EMMC, part))
++		return -1;
++	desc = blk_get_devnum_by_uclass_id(UCLASS_MMC, EMMC);
++	if (!desc)
++		return -1;
++	return blk_dwrite(desc, sector, count, map_sysmem(address, 0)) == count
++		? 0 : -1;
++}
++
++/* writes, then reads back and compares */
++static int hw_write_checked(int part, u32 sector, u32 count, ulong address)
++{
++	if (hw_write(part, sector, count, address))
++		return -1;
++	memset(map_sysmem(RAM_CHECK, 0), 0, count * 512);
++	if (hw_read(part, sector, count, RAM_CHECK))
++		return -1;
++	return memcmp(map_sysmem(address, 0), map_sysmem(RAM_CHECK, 0),
++		      count * 512) ? -1 : 0;
++}
++
++static int read_areas(u32 boot_size)
++{
++	return hw_read(1, 0, boot_size / 512, RAM_BOOT0)
++		|| hw_read(2, 0, boot_size / 512, RAM_BOOT1)
++		|| hw_read(0, 0, USER_READ / 512, RAM_USER) ? -1 : 0;
++}
++
++static const char *request_value(const char *text, const char *key)
++{
++	const char *at = strstr(text, key);
++
++	return at ? at + strlen(key) : NULL;
++}
++
++static void wait_for_key(void)
++{
++	ulong start = get_timer(0);
++
++	printf("\nPress any key to go on (or wait a minute).\n");
++	while (!tstc() && get_timer(start) < 60000)
++		mdelay(10);
++	if (tstc())
++		getchar();
++}
++
++/* returns the outcome to show, NULL when there was no request */
++static const char *run_request(char *report, size_t report_size)
++{
++	struct ac100_aes aes = { zero_key_encrypt, NULL };
++	struct emmc_space space;
++	char *request = map_sysmem(RAM_CHECK, 0);
++	const char *mode, *value, *message;
++	struct mmc *mmc;
++	loff_t size;
++	u32 expected_size, expected_crc, boot_size, new_bl_length;
++	bool install;
++	int result;
++
++	mmc = find_mmc_device(EMMC);
++	if (!mmc || mmc_init(mmc))
++		return NULL;
++	if (esp_read(DIR "request.txt", RAM_CHECK, 1024, &size))
++		return NULL;
++	request[size] = '\0';
++
++	printf("\n=== Installing U-Boot on the internal memory ===\n");
++	mode = request_value(request, "mode=");
++	if (!mode)
++		return "the request has no mode: nothing written";
++	install = strncmp(mode, "install", 7) == 0;
++	if (!install && strncmp(mode, "check", 5) != 0)
++		return "the request has an unknown mode: nothing written";
++	value = request_value(request, "size=");
++	expected_size = value ? simple_strtoul(value, NULL, 10) : 0;
++	value = request_value(request, "crc32=");
++	expected_crc = value ? hextoul(value, NULL) : 0;
++
++	if (esp_read(DIR "u-boot.bin", RAM_UBOOT, AC100_BL_MAX, &size)
++	    || size != expected_size
++	    || crc32(0, map_sysmem(RAM_UBOOT, 0), size) != expected_crc)
++		return "u-boot.bin is missing or damaged: nothing written";
++
++	boot_size = mmc->capacity_boot;
++	if (boot_size == 0 || boot_size > BOOT_MAX)
++		return "the boot partitions of the eMMC are not as expected: "
++			"nothing written";
++	if (read_areas(boot_size)) {
++		blk_select_hwpart_devnum(UCLASS_MMC, EMMC, 0);
++		return "cannot read the boot partitions: nothing written";
++	}
++	blk_select_hwpart_devnum(UCLASS_MMC, EMMC, 0);
++
++	aes_expand_key((u8 *)AES_ZERO_BLOCK, AES128_KEY_LENGTH * 8, aes_key);
++	space.base.read = read_space;
++	space.boot0 = map_sysmem(RAM_BOOT0, 0);
++	space.boot1 = map_sysmem(RAM_BOOT1, 0);
++	space.user = map_sysmem(RAM_USER, 0);
++	space.boot_size = boot_size;
++	result = ac100_bct_plan(&aes, &space.base, boot_size,
++				map_sysmem(RAM_UBOOT, 0), size,
++				map_sysmem(RAM_NEW_BCT, 0),
++				map_sysmem(RAM_NEW_BL, 0), &new_bl_length,
++				map_sysmem(RAM_BUFFER, 0), &message);
++	if (result < 0) {
++		snprintf(report, report_size, "%s: nothing written", message);
++		return report;
++	}
++	if (result == 0) {
++		message = ac100_bct_verify(&aes, &space.base, boot_size,
++					   map_sysmem(RAM_NEW_BCT, 0),
++					   map_sysmem(RAM_NEW_BL, 0),
++					   new_bl_length,
++					   map_sysmem(RAM_BUFFER, 0));
++		if (message) {
++			snprintf(report, report_size,
++				 "the new BCT would not start: %s; nothing "
++				 "written", message);
++			return report;
++		}
++	}
++
++	/* the boot partitions as they were, before anything is written */
++	if (esp_write(DIR "boot0.bin", RAM_BOOT0, boot_size)
++	    || esp_write(DIR "boot1.bin", RAM_BOOT1, boot_size))
++		return "cannot save the boot partitions on the EFI partition: "
++			"nothing written";
++
++	if (result == 1)
++		return "this U-Boot is installed already: nothing to write";
++
++	if (!install) {
++		if (esp_write(DIR "new-bct.bin", RAM_NEW_BCT, 4096)
++		    || esp_write(DIR "new-boot1.bin", RAM_NEW_BL, new_bl_length))
++			return "check done, but its files could not be saved";
++		return "check done: the BCT and the start of boot1 it would "
++			"write are in ac100-uboot/; nothing written";
++	}
++
++	printf("Writing U-Boot in the second boot partition...\n");
++	if (hw_write_checked(2, 0, new_bl_length / 512, RAM_NEW_BL)) {
++		blk_select_hwpart_devnum(UCLASS_MMC, EMMC, 0);
++		return "writing U-Boot failed; the BCT was not changed, the "
++			"AC100 starts as before";
++	}
++	printf("Writing the BCT in the first boot partition...\n");
++	if (hw_write_checked(1, 0, 8, RAM_NEW_BCT)) {
++		blk_select_hwpart_devnum(UCLASS_MMC, EMMC, 0);
++		return "WRITING THE BCT FAILED. The boot ROM falls back to the "
++			"other copies of the BCT, but start the AC100 over USB "
++			"and check it";
++	}
++
++	/* read everything again: the boot ROM must find what was planned */
++	if (read_areas(boot_size)) {
++		blk_select_hwpart_devnum(UCLASS_MMC, EMMC, 0);
++		return "written, but it could not be read back: start the "
++			"AC100 over USB and check it";
++	}
++	blk_select_hwpart_devnum(UCLASS_MMC, EMMC, 0);
++	result = ac100_bct_plan(&aes, &space.base, boot_size,
++				map_sysmem(RAM_UBOOT, 0), size,
++				map_sysmem(RAM_NEW_BCT, 0),
++				map_sysmem(RAM_NEW_BL, 0), &new_bl_length,
++				map_sysmem(RAM_BUFFER, 0), &message);
++	if (result != 1) {
++		snprintf(report, report_size, "WRITTEN, BUT IT DOES NOT CHECK "
++			 "OUT (%s): start the AC100 over USB and check it",
++			 message ? message : "?");
++		return report;
++	}
++	return "U-Boot is installed: from now on the power button starts "
++		"the AC100";
++}
++
++static int do_ac100_uboot(struct cmd_tbl *cmdtp, int flag, int argc,
++			  char *const argv[])
++{
++	char report[200];
++	const char *outcome = run_request(report, sizeof(report));
++	loff_t size;
++
++	if (!outcome)
++		return CMD_RET_SUCCESS;
++
++	/* once only, whatever the outcome */
++	esp_remove(DIR "request.txt");
++	if (esp_read(DIR "request.txt", RAM_CHECK, 1024, &size) == 0)
++		printf("(the request could not be removed)\n");
++	snprintf(map_sysmem(RAM_CHECK, 0), 256, "%s\n", outcome);
++	esp_write(DIR "result.txt", RAM_CHECK,
++		  strlen(map_sysmem(RAM_CHECK, 0)));
++
++	printf("\n%s\n", outcome);
++	wait_for_key();
++	return CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(ac100_uboot, 1, 0, do_ac100_uboot,
++	   "install U-Boot on the eMMC, when RenkuOS asked for it",
++	   "\n    looks for ac100-uboot/request.txt on mmc 0:1");
+-- 
+2.39.5
+

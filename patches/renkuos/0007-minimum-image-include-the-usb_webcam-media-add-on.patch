@@ -1,0 +1,28 @@
+From 42c378fd7b2c63d3538e18918703d89b6f589859 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Sat, 5 Dec 2026 17:51:12 +0100
+Subject: [PATCH 07/18] minimum image: include the usb_webcam media add-on
+
+The AC100 images are built from the minimum profile and carry no other
+webcam driver.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ build/jam/images/definitions/minimum | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/build/jam/images/definitions/minimum b/build/jam/images/definitions/minimum
+index 2fe92a7f3f..186d9dde1c 100644
+--- a/build/jam/images/definitions/minimum
++++ b/build/jam/images/definitions/minimum
+@@ -624,6 +624,7 @@ if arm in $(HAIKU_PACKAGING_ARCHS) {
+ 		hmulti_audio.media_addon
+ 		mixer.media_addon
+ 		tone_producer_demo.media_addon
++		usb_webcam.media_addon
+ 		video_mixer.media_addon
+ 		video_producer_demo.media_addon
+ 		video_window_demo.media_addon
+-- 
+2.39.5
+

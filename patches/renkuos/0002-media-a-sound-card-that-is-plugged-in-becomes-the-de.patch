@@ -1,0 +1,350 @@
+From e8c991dfe90b0221ce3597a71e5cb73b2af44d1e Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Sat, 5 Dec 2026 13:29:56 +0100
+Subject: [PATCH 02/18] media: a sound card that is plugged in becomes the
+ default output
+
+media_server moves the default output off an unplugged device and back to
+it on its return, unless another output was chosen in between. Headphones
+should take the sound whenever they are plugged in, as on other systems:
+also when another output was chosen meanwhile, and also the first time
+they are plugged in, when the media server has never seen them.
+
+multi_audio adds "plugged_in" to its presence report when an output
+device comes back, and reports a device the add-on's watcher found while
+the system ran once its node is registered. DefaultManager then makes the
+device the default output, as a choice in the Media preferences would:
+it is saved, and the stand-in logic moves the sound off it and back when
+it is unplugged and plugged in again.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ .../multi_audio/MultiAudioAddOn.cpp           | 20 ++++++++--
+ .../multi_audio/MultiAudioAddOn.h             |  6 ++-
+ .../multi_audio/MultiAudioNode.cpp            |  9 +++++
+ .../multi_audio/MultiAudioNode.h              |  5 +++
+ src/servers/media/DefaultManager.cpp          | 37 ++++++++++++++++---
+ src/servers/media/DefaultManager.h            |  8 +++-
+ src/servers/media/NodeManager.cpp             |  5 ++-
+ src/servers/media/NodeManager.h               |  2 +-
+ src/servers/media/NotificationManager.cpp     |  6 ++-
+ 9 files changed, 81 insertions(+), 17 deletions(-)
+
+diff --git a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp
+index a71aa0b189..a26ba629b0 100644
+--- a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp
++++ b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp
+@@ -493,6 +493,13 @@ MultiAudioAddOn::InstantiateNodeFor(const flavor_info* info, BMessage* config,
+ 	MultiAudioSlot* slot = (MultiAudioSlot*)fDevices.ItemAt(info->internal_id);
+ 	MultiAudioDevice* device = slot != NULL && slot->present
+ 		? slot->device : NULL;
++	bool pluggedIn = false;
++	if (device != NULL) {
++		// Only the first node made for a device that was just plugged in
++		// takes the sound over; a node made again later does not.
++		pluggedIn = slot->pluggedIn;
++		slot->pluggedIn = false;
++	}
+ 	fLock.Unlock();
+ 		// The node constructor is heavy and may call back into us; the device
+ 		// itself outlives the slot's presence, so it stays safe to use here.
+@@ -513,8 +520,11 @@ MultiAudioAddOn::InstantiateNodeFor(const flavor_info* info, BMessage* config,
+ 		device->Description().friendly_name, device, info->internal_id, config);
+ 	if (node == NULL)
+ 		*_error = B_NO_MEMORY;
+-	else
++	else {
+ 		*_error = node->InitCheck();
++		if (pluggedIn)
++			node->SetPluggedIn();
++	}
+ 
+ 	return node;
+ }
+@@ -579,7 +589,7 @@ MultiAudioAddOn::DevicesChanged(const BList& paths, const char* rootPath)
+ 		if ((size_t)path->Length() > rootLength)
+ 			name += rootLength;
+ 
+-		if (_AddDevice(name, path->String())) {
++		if (_AddDevice(name, path->String(), true)) {
+ 			PRINT(("MultiAudioAddOn: added device %s\n", path->String()));
+ 			changed = true;
+ 		}
+@@ -635,7 +645,8 @@ MultiAudioAddOn::_SlotForPath(const char* path) const
+ 
+ //!	Caller must hold fLock (or be the constructor, before the watcher exists).
+ bool
+-MultiAudioAddOn::_AddDevice(const char* name, const char* path)
++MultiAudioAddOn::_AddDevice(const char* name, const char* path,
++	bool pluggedIn)
+ {
+ 	MultiAudioDevice* device = new (std::nothrow) MultiAudioDevice(name, path);
+ 	if (device == NULL)
+@@ -655,6 +666,7 @@ MultiAudioAddOn::_AddDevice(const char* name, const char* path)
+ 	slot->device = device;
+ 	slot->path = path;
+ 	slot->present = true;
++	slot->pluggedIn = pluggedIn;
+ 
+ 	if (!fDevices.AddItem(slot)) {
+ 		delete device;
+@@ -692,7 +704,7 @@ MultiAudioAddOn::_RecursiveScan(const char* rootPath, BEntry* rootEntry, uint32
+ 			if (entry.GetPath(&path) != B_OK)
+ 				continue;
+ 
+-			_AddDevice(path.Path() + strlen(rootPath), path.Path());
++			_AddDevice(path.Path() + strlen(rootPath), path.Path(), false);
+ 		}
+ 	}
+ 
+diff --git a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h
+index b5aecc27e6..4ad5686469 100644
+--- a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h
++++ b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h
+@@ -36,6 +36,9 @@ struct MultiAudioSlot {
+ 	MultiAudioDevice*	device;
+ 	BString				path;
+ 	bool				present;
++	bool				pluggedIn;
++		// found by the watcher rather than at start: the node made for it
++		// asks the media server to play through it (see InstantiateNodeFor())
+ };
+ 
+ 
+@@ -118,7 +121,8 @@ private:
+ 			status_t	_RecursiveScan(const char* path, BEntry* rootEntry = NULL,
+ 							uint32 depth = 0);
+ 			MultiAudioSlot*	_SlotForPath(const char* path) const;
+-			bool		_AddDevice(const char* name, const char* path);
++			bool		_AddDevice(const char* name, const char* path,
++							bool pluggedIn);
+ 			void		_SaveSettings();
+ 			void		_LoadSettings();
+ 
+diff --git a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.cpp b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.cpp
+index 89bb61c648..96bf56f444 100644
+--- a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.cpp
++++ b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.cpp
+@@ -373,6 +373,7 @@ MultiAudioNode::MultiAudioNode(BMediaAddOn* addon, const char* name,
+ 	fQuitThread(0),
+ 	fThread(-1),
+ 	fDeviceGone(0),
++	fPluggedIn(false),
+ 	fQuitPresence(0),
+ 	fPresenceThread(-1),
+ 	fDevice(device),
+@@ -731,6 +732,9 @@ MultiAudioNode::NodeRegistered()
+ 
+ 	SetPriority(B_REAL_TIME_PRIORITY);
+ 	Run();
++
++	if (fPluggedIn)
++		_ReportDevicePresence(true);
+ }
+ 
+ 
+@@ -3254,6 +3258,11 @@ MultiAudioNode::_ReportDevicePresence(bool present)
+ 	BMessage info;
+ 	info.AddBool("device_present", present);
+ 	info.AddString("device_path", fDevice->Path());
++	// Headphones that are plugged in, for the first time or again, are
++	// where the user wants to hear the sound: the media server makes the
++	// device the default output, as if it had been chosen.
++	if (present && fDevice->Description().output_channel_count > 0)
++		info.AddBool("plugged_in", true);
+ 	ReportError(B_NODE_IN_DISTRESS, &info);
+ }
+ 
+diff --git a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.h b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.h
+index 0f1bd4674a..d6e8440838 100644
+--- a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.h
++++ b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.h
+@@ -58,6 +58,10 @@ public:
+ 
+ 			status_t			GetConfigurationFor(BMessage* message);
+ 
++			// The device was plugged in while the system ran: once
++			// registered, the node asks to play the system's sound.
++			void				SetPluggedIn() { fPluggedIn = true; }
++
+ 	// BMediaNode methods
+ 	virtual	BMediaAddOn*		AddOn(int32* internalID) const;
+ 	virtual	status_t			HandleMessage(int32 message, const void* data,
+@@ -361,6 +365,7 @@ private:
+ 			// _ReportDevicePresence()); the output thread or, while that is
+ 			// stopped, the presence thread watches for it to come back.
+ 			int32				fDeviceGone;
++			bool				fPluggedIn;
+ 			int32				fQuitPresence;
+ 			thread_id			fPresenceThread;
+ 			MultiAudioDevice*	fDevice;
+diff --git a/src/servers/media/DefaultManager.cpp b/src/servers/media/DefaultManager.cpp
+index 2b9fec2032..6ae7303198 100644
+--- a/src/servers/media/DefaultManager.cpp
++++ b/src/servers/media/DefaultManager.cpp
+@@ -469,7 +469,8 @@ DefaultManager::_RescanThread()
+ 		locker.Unlock();
+ 
+ 		for (int32 i = 0; i < pendingCount; i++)
+-			_HandlePresence(pending[i].node, pending[i].present);
++			_HandlePresence(pending[i].node, pending[i].present,
++				pending[i].pluggedIn);
+ 
+ 		// We do not search for the system time source,
+ 		// it should already exist
+@@ -879,9 +880,12 @@ DefaultManager::_SetAbsent(media_node_id node, bool absent)
+ 	the NodeManager lock its caller holds.
+ */
+ void
+-DefaultManager::_HandlePresence(media_node_id node, bool present)
++DefaultManager::_HandlePresence(media_node_id node, bool present,
++	bool pluggedIn)
+ {
+-	if (present == !_IsAbsent(node))
++	// A device plugged in for the first time was never absent; it is
++	// handled all the same.
++	if (present == !_IsAbsent(node) && !(present && pluggedIn))
+ 		return;
+ 	_SetAbsent(node, !present);
+ 
+@@ -890,10 +894,13 @@ DefaultManager::_HandlePresence(media_node_id node, bool present)
+ 
+ 	live_node_info info;
+ 	const char* name = "?";
++	uint64 kinds = 0;
+ 	media_node clone;
+ 	if (fRoster->GetNodeFor(node, &clone) == B_OK) {
+-		if (fRoster->GetLiveNodeInfo(clone, &info) == B_OK)
++		if (fRoster->GetLiveNodeInfo(clone, &info) == B_OK) {
+ 			name = info.name;
++			kinds = info.node.kind;
++		}
+ 		fRoster->ReleaseNode(clone);
+ 	}
+ 
+@@ -969,6 +976,24 @@ DefaultManager::_HandlePresence(media_node_id node, bool present)
+ 			syslog(LOG_NOTICE, "media_server: default audio input \"%s\" is"
+ 				" back; using it\n", name);
+ 		}
++
++		// Headphones that are plugged in take the sound, as on other
++		// systems: new ones, and ones that come back while another output
++		// was chosen. The device becomes the saved default output, as if it
++		// had been chosen in the Media preferences; unplugged again, the
++		// sound goes to a stand-in and comes back to it (above).
++		if (pluggedIn && (kinds & B_PHYSICAL_OUTPUT) != 0
++			&& (kinds & B_BUFFER_CONSUMER) != 0
++			&& (node != fPhysicalAudioOut || fUsingFallback[outIndex])) {
++			fPhysicalAudioOut = node;
++			fPhysicalAudioOutInputID = 0;
++			fPhysicalAudioOutInputName[0] = '\0';
++			fUsingFallback[outIndex] = false;
++			fAudioOutAwayFrom = -1;
++			fMixerConnected = false;
++			syslog(LOG_NOTICE, "media_server: \"%s\" was plugged in; the"
++				" sound goes there\n", name);
++		}
+ 	}
+ 	// The rest of this pass of _RescanThread() reconnects the mixer, and
+ 	// restores a saved default that was absent at start and has this node.
+@@ -979,12 +1004,14 @@ DefaultManager::_HandlePresence(media_node_id node, bool present)
+ 	its device went away or came back. Queues it for _HandlePresence().
+ */
+ void
+-DefaultManager::DevicePresenceChanged(media_node_id node, bool present)
++DefaultManager::DevicePresenceChanged(media_node_id node, bool present,
++	bool pluggedIn)
+ {
+ 	BAutolock locker(fRescanLock);
+ 	if (fPendingPresenceCount < kMaxAbsentNodes) {
+ 		fPendingPresence[fPendingPresenceCount].node = node;
+ 		fPendingPresence[fPendingPresenceCount].present = present;
++		fPendingPresence[fPendingPresenceCount].pluggedIn = pluggedIn;
+ 		fPendingPresenceCount++;
+ 	}
+ 	Rescan();
+diff --git a/src/servers/media/DefaultManager.h b/src/servers/media/DefaultManager.h
+index e2ab40d07f..4e5a6a0a17 100644
+--- a/src/servers/media/DefaultManager.h
++++ b/src/servers/media/DefaultManager.h
+@@ -47,8 +47,11 @@ public:
+ 			void				SetOutputAvailable(media_node_id node,
+ 									bool available);
+ 			// A physical node's device went away or came back.
++			// A physical node's device went away or came back. A device
++			// that is plugged in (for the first time or again) becomes the
++			// default output if it has one.
+ 			void				DevicePresenceChanged(media_node_id node,
+-									bool present);
++									bool present, bool pluggedIn);
+ 
+ 			void				Dump();
+ 
+@@ -78,7 +81,7 @@ private:
+ 			bool				_IsAbsent(media_node_id node) const;
+ 			void				_SetAbsent(media_node_id node, bool absent);
+ 			void				_HandlePresence(media_node_id node,
+-									bool present);
++									bool present, bool pluggedIn);
+ 
+ private:
+ 			volatile bool 		fMixerConnected;
+@@ -121,6 +124,7 @@ private:
+ 			struct PendingPresence {
+ 				media_node_id	node;
+ 				bool			present;
++				bool			pluggedIn;
+ 			};
+ 			PendingPresence		fPendingPresence[kMaxAbsentNodes];
+ 			int32				fPendingPresenceCount;
+diff --git a/src/servers/media/NodeManager.cpp b/src/servers/media/NodeManager.cpp
+index 551d657bd3..a395ab9e0b 100644
+--- a/src/servers/media/NodeManager.cpp
++++ b/src/servers/media/NodeManager.cpp
+@@ -152,10 +152,11 @@ NodeManager::RescanDefaultNodes()
+ 
+ /*!	A node reported that its device went away or came back. */
+ void
+-NodeManager::DevicePresenceChanged(media_node_id node, bool present)
++NodeManager::DevicePresenceChanged(media_node_id node, bool present,
++	bool pluggedIn)
+ {
+ 	// Not under this lock: DefaultManager only queues it, under its own.
+-	fDefaultManager->DevicePresenceChanged(node, present);
++	fDefaultManager->DevicePresenceChanged(node, present, pluggedIn);
+ }
+ 
+ 
+diff --git a/src/servers/media/NodeManager.h b/src/servers/media/NodeManager.h
+index ceb966bfb9..eccb0ac077 100644
+--- a/src/servers/media/NodeManager.h
++++ b/src/servers/media/NodeManager.h
+@@ -72,7 +72,7 @@ public:
+ 									int32* _inputID);
+ 			status_t			RescanDefaultNodes();
+ 			void				DevicePresenceChanged(media_node_id node,
+-									bool present);
++									bool present, bool pluggedIn);
+ 
+ 	// Management of live nodes
+ 			status_t			RegisterNode(media_addon_id addOnID,
+diff --git a/src/servers/media/NotificationManager.cpp b/src/servers/media/NotificationManager.cpp
+index a712a9eb2e..17ce7fdbca 100644
+--- a/src/servers/media/NotificationManager.cpp
++++ b/src/servers/media/NotificationManager.cpp
+@@ -201,8 +201,10 @@ NotificationManager::SendNotifications(BMessage *msg)
+ 		bool present;
+ 		int32 nodeID;
+ 		if (msg->FindBool("device_present", &present) == B_OK
+-			&& msg->FindInt32("be:node_id", &nodeID) == B_OK)
+-			gNodeManager->DevicePresenceChanged(nodeID, present);
++			&& msg->FindInt32("be:node_id", &nodeID) == B_OK) {
++			gNodeManager->DevicePresenceChanged(nodeID, present,
++				msg->GetBool("plugged_in", false));
++		}
+ 	}
+ 
+ 	// Collect the receivers under the lock, send without it. Each send may
+-- 
+2.39.5
+

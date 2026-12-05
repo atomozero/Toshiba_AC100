@@ -61,7 +61,8 @@ For tests, the governor can be stopped: `governor false` in
 
 - **Wi-Fi**: click the network icon in the Deskbar, or Preferences > Network, and choose
   your network. The red Wi-Fi LED on the front lights up while connected.
-- **SSH**: the server is installed but does not start by itself.
+- **SSH**: the server starts by itself, but lets nobody in until you set a password with
+  `passwd` in the Terminal.
 
 ## Sound
 

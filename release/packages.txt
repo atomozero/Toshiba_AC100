@@ -4,6 +4,8 @@
 # network: the internal Wi-Fi and HTTPS
 wpa_supplicant
 ralink_wifi_firmwares
+# the regular haiku package requires it (Japanese text)
+noto_sans_cjk_jp
 ca_root_certificates
 # needed by libidn2 and libpsl (curl, wget), which come with the system
 # image without it
@@ -23,8 +25,8 @@ wonderbrush3
 rtelevision
 glu
 cinema
+yt_dlp
 bubicam
-aukey_webcam_v4
 
 # command line
 git

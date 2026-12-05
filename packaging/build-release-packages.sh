@@ -7,17 +7,30 @@
 # Builds the AC100 packages of the release image that have no recipe
 # elsewhere:
 #   ac100_install  the installer for the internal eMMC (tools/ac100-install),
-#                  its guided wizard and the "Install to internal memory" app
+#                  its Terminal wizard and the "Install to internal memory"
+#                  window, with its translations (tools/ac100-install/locales;
+#                  "make" the English keys again with collectcatkeys when the
+#                  strings change)
+#   yt_dlp         yt-dlp, for YouTube in Cinema
 #   salagiochi     SalaGiochi and "Add games", with the libretro cores
 #
 # Needs the cross tools environment of apps-extra (scripts/env.sh there), the
-# SalaGiochi sources in $SALAGIOCHI and the built cores in $CORES.
+# SalaGiochi sources in $SALAGIOCHI, the built cores in $CORES and the U-Boot
+# of the release in $UBOOT.
 set -e
 OUTDIR=$(realpath "${1:?usage: $0 <output folder>}")
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 . "$HOME/haiku-arm/apps-extra/scripts/env.sh"
 SALAGIOCHI=${SALAGIOCHI:-$HOME/haiku-arm/salagiochi}
 CORES=${CORES:?the folder with the *_libretro.so cores}
+# the U-Boot of the release (u-boot-dtb-tegra.bin, the u-boot-ac100.bin sent
+# with tegrarcm): the installer can put it on the eMMC
+UBOOT=${UBOOT:?the u-boot-dtb-tegra.bin of the release}
+# the single-file release of yt-dlp (Cinema plays YouTube with it) and its
+# version, e.g. YTDLP=~/Downloads/yt-dlp YTDLP_VERSION=2026.11.23; check it
+# against the SHA2-256SUMS of that release first
+YTDLP=${YTDLP:?the yt-dlp file of a yt-dlp release}
+YTDLP_VERSION=${YTDLP_VERSION:?the version of that yt-dlp release}
 FIXATTR=$HERE/packaging/fix-attributes.sh
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -38,17 +51,28 @@ $CXX -O2 -Wall $ARCHFLAGS -s -o "$ST/bin/ac100-install" "$S/ac100-install.cpp"
 cp "$S/ac100-install-wizard.sh" "$ST/bin/ac100-install-wizard"
 chmod +x "$ST/bin/ac100-install-wizard"
 APP="$ST/apps/Install to internal memory"
-$CXX -O2 -Wall $ARCHFLAGS -s -o "$APP" "$S/InstallLauncher.cpp" -lbe
+$CXX -O2 -Wall $ARCHFLAGS -s -o "$APP" "$S/InstallLauncher.cpp" -lbe \
+	-llocalestub
+LSIG=application/x-vnd.atomozero-AC100-InstallLauncher
+mkdir -p "$ST/data/locale/catalogs/${LSIG#application/}"
+for c in "$S"/locales/*.catkeys; do
+	l=$(basename "$c" .catkeys)
+	[ "$l" = en ] && continue
+	"$HAIKU_TOOLS/locale/linkcatkeys" -s "$LSIG" -l "$l" \
+		-o "$ST/data/locale/catalogs/${LSIG#application/}/$l.catalog" "$c"
+done
 "$HAIKU_TOOLS/rc/rc" -o "$W/launcher.rsrc" "$S/InstallLauncher.rdef"
 "$HAIKU_TOOLS/xres" -o "$APP" "$W/launcher.rsrc"
+mkdir -p "$ST/data/ac100-install"
+cp "$UBOOT" "$ST/data/ac100-install/u-boot-ac100.bin"
 ln -s "../../../../apps/Install to internal memory" \
 	"$ST/data/deskbar/menu/Applications/Install to internal memory"
 cat > "$W/ac100_install.PackageInfo" <<EOF
 name			ac100_install
-version			1.0.1-1
+version			1.1.0-1
 architecture	arm
 summary			"Installs RenkuOS on the internal memory of the Toshiba AC100"
-description		"ac100-install copies the system started from the microSD card to the internal eMMC of the Toshiba AC100, in two phases with a restart in between, without touching the NVIDIA boot data and the original bootloader in the first 16 MB. \"Install to internal memory\" guides through it in a Terminal."
+description		"\"Install to internal memory\" copies the system started from the microSD card to the internal eMMC of the Toshiba AC100 (8, 16 or 32 GB), without touching the NVIDIA boot data and the original bootloader in the first 16 MB. A window guides through it; the work is done by ac100-install, which can also be used from the Terminal."
 packager		"atomozero <bernardi.andrea@gmail.com>"
 vendor			"atomozero"
 copyrights		{
@@ -61,9 +85,9 @@ urls			{
 	"https://github.com/atomozero/Toshiba_AC100"
 }
 provides		{
-	ac100_install = 1.0.1
-	cmd:ac100_install = 1.0.1
-	app:Install_to_internal_memory = 1.0.1
+	ac100_install = 1.1.0
+	cmd:ac100_install = 1.1.0
+	app:Install_to_internal_memory = 1.1.0
 }
 requires		{
 	haiku
@@ -71,7 +95,41 @@ requires		{
 }
 EOF
 bash "$HOME/haiku-arm/apps-extra/scripts/mkpkg.sh" "$ST" "$W/ac100_install.PackageInfo" \
-	"$OUTDIR/ac100_install-1.0.1-1-arm.hpkg"
+	"$OUTDIR/ac100_install-1.1.0-1-arm.hpkg"
+
+# --------------------------------------------------------------------- yt_dlp
+# HaikuPorts has no yt-dlp for ARM; Cinema needs it for YouTube
+ST=$W/yt_dlp
+mkdir -p "$ST/bin"
+cp "$YTDLP" "$ST/bin/yt-dlp"
+chmod 755 "$ST/bin/yt-dlp"
+cat > "$W/yt_dlp.PackageInfo" <<EOF
+name			yt_dlp
+version			$YTDLP_VERSION-1
+architecture	any
+summary			"Downloads videos from YouTube and many other sites"
+description		"yt-dlp, the single-file release from https://github.com/yt-dlp/yt-dlp (The Unlicense). Cinema uses it to find and play YouTube videos. A newer yt-dlp in ~/config/non-packaged/bin takes its place."
+packager		"atomozero <bernardi.andrea@gmail.com>"
+vendor			"atomozero"
+copyrights		{
+	"yt-dlp contributors"
+}
+licenses		{
+	"Public Domain"
+}
+urls			{
+	"https://github.com/yt-dlp/yt-dlp"
+}
+provides		{
+	yt_dlp = $YTDLP_VERSION
+	cmd:yt_dlp = $YTDLP_VERSION
+}
+requires		{
+	cmd:python3
+}
+EOF
+bash "$HOME/haiku-arm/apps-extra/scripts/mkpkg.sh" "$ST" "$W/yt_dlp.PackageInfo" \
+	"$OUTDIR/yt_dlp-$YTDLP_VERSION-1-any.hpkg"
 
 # ----------------------------------------------------------------- salagiochi
 B=$W/salagiochi-build
@@ -134,7 +192,9 @@ EOF
 bash "$HOME/haiku-arm/apps-extra/scripts/mkpkg.sh" "$ST" "$W/salagiochi.PackageInfo" \
 	"$OUTDIR/salagiochi-1.0.0-1-arm.hpkg"
 
-bash "$FIXATTR" "$OUTDIR/ac100_install-1.0.1-1-arm.hpkg" \
+rm -f "$OUTDIR/orig/ac100_install-1.1.0-1-arm.hpkg" \
+	"$OUTDIR/orig/salagiochi-1.0.0-1-arm.hpkg"
+bash "$FIXATTR" "$OUTDIR/ac100_install-1.1.0-1-arm.hpkg" \
 	"$OUTDIR/salagiochi-1.0.0-1-arm.hpkg"
 bash "$HOME/haiku-arm/apps-extra/scripts/check-d16.sh" -q "$OUTDIR"/*.hpkg \
 	2>/dev/null || true

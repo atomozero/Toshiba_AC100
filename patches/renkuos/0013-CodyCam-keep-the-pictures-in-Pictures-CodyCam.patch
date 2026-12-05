@@ -1,0 +1,462 @@
+From 47c11a45f58284daf3744b7960fcb43dd743860d Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Sat, 5 Dec 2026 16:54:16 +0100
+Subject: [PATCH 13/18] CodyCam: keep the pictures in ~/Pictures/CodyCam
+
+The pictures got lost: with "Local" they went to the server directory
+field, which is disabled for "Local" and named web/images, a folder that
+usually does not exist, so nothing was written; with FTP or SFTP the
+local copy landed in the home folder.
+
+Now every picture is kept in a folder of its own, ~/Pictures/CodyCam
+unless changed, which is created when it is missing. For "Local" the
+directory field is enabled and edits that folder; for FTP and SFTP it
+keeps editing the directory on the server. The two are saved apart.
+A picture taken with "Take picture now" gets the date and time in its
+name, so it does not replace the one before; the timed ones keep the
+name as it is, for a web page that shows the latest one. Once saved,
+the status line says where. "Local" is the default destination, as
+few people have an FTP server for their webcam today.
+
+A failed translation is now reported as a failure, not saved.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+Assisted-by: Claude Opus 5.5 (Anthropic)
+---
+ src/apps/codycam/CodyCam.cpp       |  58 ++++++++++--
+ src/apps/codycam/CodyCam.h         |   4 +
+ src/apps/codycam/VideoConsumer.cpp | 147 ++++++++++++++++++++++-------
+ src/apps/codycam/VideoConsumer.h   |  11 ++-
+ 4 files changed, 176 insertions(+), 44 deletions(-)
+
+diff --git a/src/apps/codycam/CodyCam.cpp b/src/apps/codycam/CodyCam.cpp
+index 940342ca98..433ab0b92e 100644
+--- a/src/apps/codycam/CodyCam.cpp
++++ b/src/apps/codycam/CodyCam.cpp
+@@ -617,8 +617,14 @@ VideoWindow::VideoWindow(const char* title, window_type type,
+ 	strcpy(fFtpInfo.loginText, "login");
+ 	strcpy(fFtpInfo.passwordText, "password");
+ 	strcpy(fFtpInfo.directoryText, "directory");
++	fFtpInfo.localDirectoryText[0] = '\0';
++	fDirectoryIsLocal = false;
+ 
+ 	_SetUpSettings("codycam", "");
++	strlcpy(fFtpInfo.directoryText, fDirectorySetting->Value(),
++		sizeof(fFtpInfo.directoryText));
++	strlcpy(fFtpInfo.localDirectoryText, fLocalDirectorySetting->Value(),
++		sizeof(fFtpInfo.localDirectoryText));
+ 
+ 	BMenuBar* menuBar = new BMenuBar("menu bar");
+ 
+@@ -797,9 +803,19 @@ VideoWindow::MessageReceived(BMessage* message)
+ 			break;
+ 
+ 		case msg_directory:
+-			if (control != NULL) {
++			// the folder of the pictures for "Local", the one on the
++			// server otherwise
++			if (control != NULL && fDirectoryIsLocal) {
++				strlcpy(fFtpInfo.localDirectoryText,
++					((BTextControl*)control)->Text(),
++					sizeof(fFtpInfo.localDirectoryText));
++				fLocalDirectorySetting->ValueChanged(
++					fFtpInfo.localDirectoryText);
++			} else if (control != NULL) {
+ 				strlcpy(fFtpInfo.directoryText,
+-					((BTextControl*)control)->Text(), 64);
++					((BTextControl*)control)->Text(),
++					sizeof(fFtpInfo.directoryText));
++				fDirectorySetting->ValueChanged(fFtpInfo.directoryText);
+ 				FTPINFO("directory = '%s'\n", fFtpInfo.directoryText);
+ 			}
+ 			break;
+@@ -975,8 +991,14 @@ VideoWindow::_BuildCaptureControls()
+ 	// BeOS HideTyping() seems broken, it empties the text
+ 	fPassword->SetText(fPasswordSetting->Value());
+ 
+-	fDirectory = new BTextControl("Directory", B_TRANSLATE("Directory:"),
+-		fDirectorySetting->Value(), new BMessage(msg_directory));
++	BMenuItem* client = fUploadClientMenu->FindMarked();
++	fDirectoryIsLocal = client != NULL
++		&& fUploadClientMenu->IndexOf(client) == 2;
++	fDirectory = new BTextControl("Directory",
++		fDirectoryIsLocal ? B_TRANSLATE("Folder:") : B_TRANSLATE("Directory:"),
++		fDirectoryIsLocal
++			? fLocalDirectorySetting->Value() : fDirectorySetting->Value(),
++		new BMessage(msg_directory));
+ 	fDirectory->SetTarget(this);
+ 
+ 	fPassiveFtp = new BCheckBox("Passive FTP", B_TRANSLATE("Passive FTP"),
+@@ -1068,6 +1090,14 @@ VideoWindow::_SetUpSettings(const char* filename, const char* dirname)
+ 	fDirectorySetting = new StringValueSetting("Directory", "web/images",
+ 		B_TRANSLATE("destination directory expected"));
+ 
++	BPath home;
++	if (find_directory(B_USER_DIRECTORY, &home) != B_OK)
++		home.SetTo("/boot/home");
++	fLocalDirectoryDefault.SetToFormat("%s/Pictures/CodyCam", home.Path());
++	fLocalDirectorySetting = new StringValueSetting("LocalDirectory",
++		fLocalDirectoryDefault.String(),
++		B_TRANSLATE("picture folder expected"));
++
+ 	fPassiveFtpSetting = new BooleanValueSetting("PassiveFtp", 1);
+ 
+ 	fFilenameSetting = new StringValueSetting("StillImageFilename",
+@@ -1086,7 +1116,7 @@ VideoWindow::_SetUpSettings(const char* filename, const char* dirname)
+ 		"unrecognized capture rate specified");
+ 
+ 	fUploadClientSetting = new EnumeratedStringValueSetting("UploadClient",
+-		B_TRANSLATE("FTP"), &UploadClientAt,
++		B_TRANSLATE("Local"), &UploadClientAt,
+ 		B_TRANSLATE("upload client name expected"),
+ 		B_TRANSLATE("unrecognized upload client specified"));
+ 
+@@ -1094,6 +1124,7 @@ VideoWindow::_SetUpSettings(const char* filename, const char* dirname)
+ 	fSettings->Add(fLoginSetting);
+ 	fSettings->Add(fPasswordSetting);
+ 	fSettings->Add(fDirectorySetting);
++	fSettings->Add(fLocalDirectorySetting);
+ 	fSettings->Add(fPassiveFtpSetting);
+ 	fSettings->Add(fFilenameSetting);
+ 	fSettings->Add(fImageFormatSettings);
+@@ -1112,8 +1143,18 @@ VideoWindow::_UploadClientChanged()
+ 	fServerName->SetEnabled(enableServerControls);
+ 	fLoginId->SetEnabled(enableServerControls);
+ 	fPassword->SetEnabled(enableServerControls);
+-	fDirectory->SetEnabled(enableServerControls);
+ 	fPassiveFtp->SetEnabled(enableServerControls);
++
++	// The same field holds the folder of the pictures for "Local", and the
++	// directory on the server otherwise.
++	bool local = !enableServerControls;
++	if (local == fDirectoryIsLocal)
++		return;
++	fDirectoryIsLocal = local;
++	fDirectory->SetLabel(local
++		? B_TRANSLATE("Folder:") : B_TRANSLATE("Directory:"));
++	fDirectory->SetText(local
++		? fFtpInfo.localDirectoryText : fFtpInfo.directoryText);
+ }
+ 
+ 
+@@ -1123,7 +1164,10 @@ VideoWindow::_QuitSettings()
+ 	fServerSetting->ValueChanged(fServerName->Text());
+ 	fLoginSetting->ValueChanged(fLoginId->Text());
+ 	fPasswordSetting->ValueChanged(fFtpInfo.passwordText);
+-	fDirectorySetting->ValueChanged(fDirectory->Text());
++	if (fDirectoryIsLocal)
++		fLocalDirectorySetting->ValueChanged(fDirectory->Text());
++	else
++		fDirectorySetting->ValueChanged(fDirectory->Text());
+ 	fPassiveFtpSetting->ValueChanged(fPassiveFtp->Value());
+ 	fFilenameSetting->ValueChanged(fFileName->Text());
+ 	fImageFormatSettings->ValueChanged(fImageFormatMenu->FindMarked()->Label());
+diff --git a/src/apps/codycam/CodyCam.h b/src/apps/codycam/CodyCam.h
+index e66d6f2aad..bbe2cbd198 100644
+--- a/src/apps/codycam/CodyCam.h
++++ b/src/apps/codycam/CodyCam.h
+@@ -20,6 +20,7 @@
+ #include <MenuField.h>
+ #include <StringView.h>
+ #include <TextControl.h>
++#include <String.h>
+ #include <Window.h>
+ 
+ #include "Settings.h"
+@@ -207,6 +208,9 @@ private:
+ 			StringValueSetting*		fLoginSetting;
+ 			StringValueSetting*		fPasswordSetting;
+ 			StringValueSetting*		fDirectorySetting;
++			StringValueSetting*		fLocalDirectorySetting;
++			BString					fLocalDirectoryDefault;
++			bool					fDirectoryIsLocal;
+ 			BooleanValueSetting*	fPassiveFtpSetting;
+ 			StringValueSetting*		fFilenameSetting;
+ 			StringValueSetting*		fImageFormatSettings;
+diff --git a/src/apps/codycam/VideoConsumer.cpp b/src/apps/codycam/VideoConsumer.cpp
+index 6181ac01d8..c224487933 100644
+--- a/src/apps/codycam/VideoConsumer.cpp
++++ b/src/apps/codycam/VideoConsumer.cpp
+@@ -8,6 +8,7 @@
+ #include "VideoConsumer.h"
+ 
+ #include <fcntl.h>
++#include <time.h>
+ #include <stdio.h>
+ #include <string.h>
+ #include <unistd.h>
+@@ -17,10 +18,14 @@
+ #include <Buffer.h>
+ #include <BufferGroup.h>
+ #include <Catalog.h>
++#include <Directory.h>
++#include <FindDirectory.h>
+ #include <Locale.h>
+ #include <MediaRoster.h>
+ #include <NodeInfo.h>
++#include <Path.h>
+ #include <scheduler.h>
++#include <String.h>
+ #include <StringView.h>
+ #include <TimeSource.h>
+ #include <View.h>
+@@ -66,6 +71,8 @@ VideoConsumer::VideoConsumer(const char* name, BView* view,
+ 	fOurBuffers(false),
+ 	fBuffers(NULL),
+ 	fTimeToFtp(false),
++	fCaptureRequested(false),
++	fCaptureIsManual(false),
+ 	fFtpComplete(true),
+ 	fRate(1000000),
+ 	fImageFormat(0),
+@@ -229,6 +236,8 @@ VideoConsumer::HandleMessage(int32 message, const void* data, size_t size)
+ 			strcpy(fLoginText, info->loginText);
+ 			strcpy(fPasswordText, info->passwordText);
+ 			strcpy(fDirectoryText, info->directoryText);
++			strlcpy(fLocalDirectoryText, info->localDirectoryText,
++				sizeof(fLocalDirectoryText));
+ 			// remove old user events
+ 			EventQueue()->FlushEvents(TimeSource()->Now(),
+ 				BTimedEventQueue::B_ALWAYS, true,
+@@ -244,6 +253,7 @@ VideoConsumer::HandleMessage(int32 message, const void* data, size_t size)
+ 
+ 		case CAPTURE_NOW:
+ 			// taken by the next frame, unless a picture is still being saved
++			fCaptureRequested = true;
+ 			fTimeToFtp = true;
+ 			break;
+ 	}
+@@ -584,6 +594,8 @@ VideoConsumer::HandleEvent(const media_timed_event* event, bigtime_t lateness,
+ 					PROGRESS("VidConsumer::HandleEvent - "
+ 							 "SPAWNING FTP THREAD\n");
+ 					fTimeToFtp = false;
++					fCaptureIsManual = fCaptureRequested;
++					fCaptureRequested = false;
+ 					fFtpComplete = false;
+ 					memcpy(fFtpBitmap->Bits(), buffer->Data(),
+ 						fFtpBitmap->BitsLength());
+@@ -647,18 +659,89 @@ VideoConsumer::FtpRun(void* data)
+ }
+ 
+ 
++/*!	The folder for the pictures: \a text with "~" for the home folder, or
++	~/Pictures/CodyCam if it is empty. It is created if it is missing.
++*/
++static status_t
++picture_folder(const char* text, BPath& folder)
++{
++	BPath home;
++	if (find_directory(B_USER_DIRECTORY, &home) != B_OK)
++		home.SetTo("/boot/home");
++
++	BString path(text);
++	path.Trim();
++	if (path.IsEmpty())
++		path.SetToFormat("%s/Pictures/CodyCam", home.Path());
++	else if (path == "~" || path.StartsWith("~/"))
++		path.Replace("~", home.Path(), 1);
++	else if (!path.StartsWith("/"))
++		path.Prepend("/").Prepend(home.Path());
++
++	status_t status = folder.SetTo(path.String());
++	if (status != B_OK)
++		return status;
++	status = create_directory(folder.Path(), 0755);
++	return status == B_FILE_EXISTS ? B_OK : status;
++}
++
++
++/*!	A picture taken on request gets the date and time in its name, so that
++	it does not replace the one before: "codycam.jpg" becomes
++	"codycam-2026-12-05-153012.jpg". The timed pictures keep the name as
++	it is, for a web page that shows the latest one.
++*/
++static BString
++picture_name(const char* fileName, bool manual)
++{
++	BString name(fileName);
++	if (name.IsEmpty())
++		name = "codycam.jpg";
++	if (!manual)
++		return name;
++
++	BString extension;
++	int32 dot = name.FindLast('.');
++	if (dot > 0) {
++		name.CopyInto(extension, dot, name.Length() - dot);
++		name.Truncate(dot);
++	}
++
++	time_t now = time(NULL);
++	struct tm local;
++	char stamp[32];
++	strftime(stamp, sizeof(stamp), "-%Y-%m-%d-%H%M%S", localtime_r(&now, &local));
++	name << stamp << extension;
++	return name;
++}
++
++
+ void
+ VideoConsumer::FtpThread()
+ {
+-	char fullPath[B_PATH_NAME_LENGTH];
+ 	FUNCTION("VideoConsumer::FtpThread\n");
+-	if (fUploadClient == 2) {
+-		// 64 + 64 = 128 max
+-		snprintf(fullPath, B_PATH_NAME_LENGTH, "%s/%s", fDirectoryText,
+-			fFileNameText);
+-		LocalSave(fullPath, fFtpBitmap);
+-	} else if (LocalSave(fFileNameText, fFtpBitmap) == B_OK)
+-		FtpSave(fFileNameText);
++
++	BString name = picture_name(fFileNameText, fCaptureIsManual);
++	BPath folder;
++	BPath path;
++	if (picture_folder(fLocalDirectoryText, folder) != B_OK
++		|| path.SetTo(folder.Path(), name.String()) != B_OK) {
++		BString status;
++		status.SetToFormat(B_TRANSLATE("Cannot create the folder %s"),
++			fLocalDirectoryText);
++		UpdateFtpStatus(status.String());
++		fFtpComplete = true;
++		return;
++	}
++
++	if (LocalSave(path.Path(), fFtpBitmap) == B_OK) {
++		if (fUploadClient == 2) {
++			BString status;
++			status.SetToFormat(B_TRANSLATE("Saved %s"), path.Path());
++			UpdateFtpStatus(status.String());
++		} else
++			FtpSave(path.Path(), name.String());
++	}
+ 
+ #if 0
+ 	// save a small version, too
+@@ -693,42 +776,36 @@ VideoConsumer::UpdateFtpStatus(const char* status)
+ 
+ 
+ status_t
+-VideoConsumer::LocalSave(char* filename, BBitmap* bitmap)
++VideoConsumer::LocalSave(const char* filename, BBitmap* bitmap)
+ {
+-	BFile* output;
+-
+ 	UpdateFtpStatus(B_TRANSLATE("Capturing Image" B_UTF8_ELLIPSIS));
+ 
+ 	/* save a local copy of the image in the requested format */
+-	output = new BFile();
+-	if (output->SetTo(filename, B_READ_WRITE | B_CREATE_FILE | B_ERASE_FILE)
+-		== B_NO_ERROR) {
+-		BBitmapStream input(bitmap);
+-		status_t err = BTranslatorRoster::Default()->Translate(&input, NULL,
+-			NULL, output, fImageFormat);
+-		if (err == B_OK) {
+-			err = SetFileType(output, fTranslator, fImageFormat);
+-			if (err != B_OK)
+-				UpdateFtpStatus(
+-					B_TRANSLATE("Error setting type of output file"));
+-		}
+-		else
+-			UpdateFtpStatus(B_TRANSLATE("Error writing output file"));
+-
+-		input.DetachBitmap(&bitmap);
+-		output->Unset();
+-		delete output;
++	BFile output;
++	if (output.SetTo(filename, B_READ_WRITE | B_CREATE_FILE | B_ERASE_FILE)
++			!= B_OK) {
++		UpdateFtpStatus(B_TRANSLATE("Error creating output file"));
++		return B_ERROR;
++	}
+ 
+-		return B_OK;
++	BBitmapStream input(bitmap);
++	status_t err = BTranslatorRoster::Default()->Translate(&input, NULL,
++		NULL, &output, fImageFormat);
++	input.DetachBitmap(&bitmap);
++	if (err != B_OK) {
++		UpdateFtpStatus(B_TRANSLATE("Error writing output file"));
++		return err;
+ 	}
+ 
+-	UpdateFtpStatus(B_TRANSLATE("Error creating output file"));
+-	return B_ERROR;
++	// the picture is there even without its type
++	if (SetFileType(&output, fTranslator, fImageFormat) != B_OK)
++		UpdateFtpStatus(B_TRANSLATE("Error setting type of output file"));
++	return B_OK;
+ }
+ 
+ 
+ status_t
+-VideoConsumer::FtpSave(char* filename)
++VideoConsumer::FtpSave(const char* localPath, const char* remoteName)
+ {
+ 	FileUploadClient* ftp;
+ 
+@@ -760,7 +837,7 @@ VideoConsumer::FtpSave(char* filename)
+ 			// cd to the desired directory
+ 			UpdateFtpStatus(B_TRANSLATE("Upload" B_UTF8_ELLIPSIS));
+ 
+-			if (ftp->PutFile((string)filename, (string)"temp")) {
++			if (ftp->PutFile((string)localPath, (string)"temp")) {
+ 				// send the file to the server
+ 
+ 				ftp->Chmod((string)"temp", (string)"644");
+@@ -768,7 +845,7 @@ VideoConsumer::FtpSave(char* filename)
+ 
+ 				UpdateFtpStatus(B_TRANSLATE("Renaming" B_UTF8_ELLIPSIS));
+ 
+-				if (ftp->MoveFile((string)"temp", (string)filename)) {
++				if (ftp->MoveFile((string)"temp", (string)remoteName)) {
+ 					// change to the desired name
+ 					uint32 time = real_time_clock();
+ 					char s[80];
+diff --git a/src/apps/codycam/VideoConsumer.h b/src/apps/codycam/VideoConsumer.h
+index b27cd1bf31..a1abc1de6c 100644
+--- a/src/apps/codycam/VideoConsumer.h
++++ b/src/apps/codycam/VideoConsumer.h
+@@ -29,6 +29,9 @@ typedef struct {
+ 	char		loginText[64];
+ 	char		passwordText[64];
+ 	char		directoryText[64];
++		// on the server
++	char		localDirectoryText[B_PATH_NAME_LENGTH];
++		// where the pictures are kept
+ } ftp_msg_info;
+ 
+ #define FTP_INFO 0x60000001
+@@ -120,9 +123,10 @@ public:
+ 
+ 			void 				UpdateFtpStatus(const char* status);
+ 
+-			status_t 			LocalSave(char* filename, BBitmap* bitmap);
++			status_t 			LocalSave(const char* filename, BBitmap* bitmap);
+ 
+-			status_t 			FtpSave(char* filename);
++			status_t 			FtpSave(const char* localPath,
++									const char* remoteName);
+ 
+ private:
+ 			BStringView*		fStatusLine;
+@@ -145,6 +149,8 @@ private:
+ 
+ 			BBitmap*			fFtpBitmap;
+ 			volatile bool		fTimeToFtp;
++			volatile bool		fCaptureRequested;
++			bool				fCaptureIsManual;
+ 			volatile bool		fFtpComplete;
+ 
+ 			bigtime_t			fRate;
+@@ -157,6 +163,7 @@ private:
+ 			char				fLoginText[64];
+ 			char				fPasswordText[64];
+ 			char				fDirectoryText[64];
++			char				fLocalDirectoryText[B_PATH_NAME_LENGTH];
+ };
+ 
+ #endif	// VIDEO_CONSUMER_H
+-- 
+2.39.5
+

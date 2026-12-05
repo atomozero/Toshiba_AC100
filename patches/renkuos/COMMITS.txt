@@ -1,6 +1,6 @@
-# The AC100 commits of the release on RenkuOS main 024d1e98dc, oldest first.
-# 0001-AC100-tree-at-the-merge-of-RenkuOS-main-024d1e98dc.patch holds the AC100 tree at the merge of
-# RenkuOS main (eda34b324e); the patches after it are the commits since, one each.
+# The AC100 commits of the release on RenkuOS main b123b82860, oldest first.
+# 0001-AC100-tree-at-the-merge-of-RenkuOS-main-b123b82860.patch holds the AC100 tree at the merge of
+# RenkuOS main (769f397811); the patches after it are the commits since, one each.
 
 763a639c5f 2026-10-20 ARM: link kernel and loader against the cross-compiler libgcc
 2ac377c2cd 2026-10-20 ARM: link libroot and applications against the cross-compiler libsupc++ and libgcc
@@ -216,3 +216,38 @@ fda5f36638 2026-11-22 usb_raw, USB Kit: one isochronous stream per endpoint
 5c81225bbf 2026-11-22 ehci: run the isochronous finisher above real-time media threads
 1e178b1eda 2026-11-24 ehci: an isochronous anchor queued far ahead is not one already passed
 fef61b56fa 2026-11-24 usb_audio: a volume range under a decibel is in plain steps
+5fd5713a41 2026-11-26 ehci: keep the isochronous start frame modulo the whole frame list
+f42b26130d 2026-11-26 usb_raw: review fixes for the isochronous streams
+8a0a08d607 2026-11-26 ehci: isochronous transfers of full and low speed devices behind a TT
+42d00716d7 2026-11-26 ehci: count split isochronous statuses too (diagnostics, AC100 only)
+62e178a8f1 2026-11-28 ehci: start split isochronous IN packets in micro-frame 2
+d49de815ea 2026-11-28 ehci: diagnostics: keep the numbers of a pipe, not the pipe (AC100 only)
+bdc9baf2af 2026-11-28 ehci: link a split isochronous transfer and list it under one lock
+0355780367 2026-11-26 net_server: do not auto-join a protected network without a password
+3936f33d15 2026-12-01 net_server: look for the authentication mode as BNetworkSettings stores it
+cc62195c1d 2026-12-01 ehci: split isochronous IN packets back to back, keep transfers in the frame list (#698 review)
+29e0cbcd9c 2026-12-01 kernel/arm: sync the instruction caches before a page becomes executable (#552 review)
+9029630047 2026-12-02 ehci: wake the isochronous finisher on completion
+153e359b01 2026-12-02 media_server: an output that is plugged in takes over
+836fbf4106 2026-12-02 multi_audio: tell the media server when a device goes and comes back
+a04b12b002 2026-12-02 multi_audio: look for a device's return once a node finds it gone
+270b2137b8 2026-12-05 Revert "multi_audio: look for a device's return once a node finds it gone"
+0f3270d7f4 2026-12-05 Revert "multi_audio: tell the media server when a device goes and comes back"
+3c867b05bc 2026-12-05 Revert "media_server: an output that is plugged in takes over"
+e8c991dfe9 2026-12-05 media: a sound card that is plugged in becomes the default output
+421485e239 2026-12-05 usb_webcam: read isochronous video through a stream
+b56e4aa122 2026-12-05 usb_webcam: build the USB Video Class support
+670be85200 2026-12-05 usb_webcam: fix the UVC frame selection and colour conversion
+76f14667aa 2026-12-05 usb_webcam: support MJPEG on UVC cameras
+42c378fd7b 2026-12-05 minimum image: include the usb_webcam media add-on
+29771da4ac 2026-12-03 CodyCam: let the camera choose the video size
+0420a077bf 2026-12-05 CodyCam: take a picture on request
+7d8e6fe902 2026-12-05 CodyCam: say what to do when there is no camera
+3db5c1dd42 2026-12-05 CodyCam: choose the camera
+9fa799cd23 2026-12-05 CodyCam: choose the video size
+47c11a45f5 2026-12-05 CodyCam: keep the pictures in ~/Pictures/CodyCam
+987da113c5 2026-12-05 CodyCam: keep the window when the video is set up again
+2b962a9037 2026-12-05 CodyCam: Italian for "Local", and for the new strings
+88588a2a93 2026-12-05 minimum image: include the usb_audio driver
+4250c21cbe 2026-12-05 haiku package: only the Ralink Wi-Fi firmwares on ARM
+724c0074c5 2026-12-05 Renku repository: no netfs and no other Wi-Fi firmwares on ARM

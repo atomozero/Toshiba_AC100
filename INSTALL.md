@@ -93,25 +93,117 @@ you start the AC100; the cable can be removed once U-Boot is running.
   on the desktop.
 - **Bluetooth**: pair keyboards, mice and gamepads in Preferences > Bluetooth. A gamepad
   appears in Preferences > Input with its battery level.
-- **Restarting** does not come back by itself: U-Boot was loaded over USB, so switch the
-  AC100 off and start it again from step 3.
-- **SSH**: the server is installed but does not start by itself.
+- **Restarting** does not come back by itself while U-Boot is loaded over USB: switch the
+  AC100 off and start it again from step 3 (with U-Boot on the eMMC a restart works).
+- **SSH**: the server starts by itself, but lets nobody in until you set a password with
+  `passwd` in the Terminal.
 
 ## Installing on the internal memory
 
-"Install to internal memory", on the desktop, copies the running system, home folder
-included, to the eMMC. **It replaces Android**, or whatever is installed there; only the
-first 16 MB of the eMMC, with the NVIDIA boot data and the original bootloader, are left
-alone. It works in two phases with a restart in between, and explains each one. It
-works with the 16 GB eMMC of most AC100s and with the 8 GB one of some, as long as what
-is on the microSD card fits in it: it checks that first.
+Once RenkuOS runs well from the microSD card, it can be copied to the internal memory
+(eMMC). **This replaces Android**, or whatever is installed there.
 
-Before using it, make a backup of the whole eMMC: start U-Boot as in step 5, choose
-"Internal eMMC as USB disk" and copy the disk that appears on the PC to a file. With that
-copy the AC100 can always be brought back as it was.
+### Before you start
 
-Even when installed on the eMMC, RenkuOS is started with U-Boot over USB (steps 3 and 5),
-without the microSD card.
+1. **Back up the whole eMMC.** Start U-Boot as in step 5, choose "Internal eMMC as USB
+   disk" and copy the disk that appears on the PC to a file (on Linux
+   `sudo dd if=/dev/sdX of=ac100-emmc.img bs=4M status=progress`). With that copy the
+   AC100 can always be brought back as it was.
+2. Keep the charger connected.
+3. **Do not write the image straight to the eMMC** (for example to the eMMC shown as a
+   USB disk). The system partition would then stay as large as the image, a few GB,
+   whatever the size of the eMMC, and the NVIDIA boot data in its first 16 MB would be
+   overwritten. The installer recognizes such an eMMC and stops: write the backup back
+   first (or Android), then use the installer.
+
+### Step by step
+
+1. Start RenkuOS from the microSD card (steps 3 and 5) and open **Install to internal
+   memory** on the desktop. It looks at the eMMC first and writes nothing: it shows its
+   size (8, 16 or 32 GB, depending on the AC100) and how much of it RenkuOS gets, that is
+   all of it after the first 48 MB. If something does not fit or is not as expected, it
+   says why and stops.
+2. If you want the AC100 to start with the power button, without the PC, tick **Also
+   install U-Boot on the internal memory** (see [U-Boot on the eMMC](#u-boot-on-the-emmc)
+   below).
+3. **Over Android (first time): two steps.**
+   - "Prepare the memory…" asks for confirmation and writes the new partition table. The
+     first 16 MB of the eMMC, with the NVIDIA boot data and the original bootloader, are
+     never written: the installer checks them before and after.
+   - Haiku reads the partition table only when it starts: switch the AC100 off, start it
+     from the microSD card again (steps 3 and 5), open the installer again and choose
+     "Install…".
+4. **Over an earlier RenkuOS: one step.** "Install…" goes straight to the copy, without
+   the restart.
+5. The installer formats the two partitions, copies the system and the home folder
+   (settings, Wi-Fi networks and your files come along) and the boot files. It takes a
+   few minutes; the window shows each phase. At the end it shows how large the RenkuOS
+   volume came out and how much of it is free.
+6. Switch the AC100 off and **remove the microSD card**. "Install to internal memory"
+   stays on the card: the system on the eMMC does not have it.
+7. Start the AC100:
+   - **without U-Boot on the eMMC**: as before, with tegrarcm (steps 3 and 5), without
+     the card; U-Boot then starts RenkuOS from the eMMC;
+   - **with the U-Boot box ticked**: once more with tegrarcm, without the card. U-Boot
+     finds the request the installer left, installs itself (see below), shows how it went
+     and waits for a key. From then on the power button is enough.
+
+The 32 GB eMMC has not been tried on a real AC100 yet: if you have one, please report how
+it went.
+
+## U-Boot on the eMMC
+
+### Why a modified U-Boot
+
+The Tegra 2 chip of the AC100 starts the first bootloader listed in its boot
+configuration table (BCT), stored in a hidden part of the eMMC. From the factory that is
+Toshiba's bootloader, which only starts Android. RenkuOS needs U-Boot instead, adapted to
+the AC100:
+
+- it starts RenkuOS from the microSD card or from the eMMC (the card first, if present);
+- it has a **keyboard driver for the AC100**, whose keyboard is behind the NVIDIA embedded
+  controller: without it the boot menu could not be used;
+- its **boot menu** can also show the eMMC or the card to the PC as a USB disk, for
+  backups, without opening the AC100;
+- it can install itself on the eMMC (below).
+
+Its sources are the U-Boot patches in [u-boot/](u-boot/).
+
+### Over USB or from the eMMC
+
+Sent over USB with tegrarcm (step 5), U-Boot lives only until the AC100 is switched off:
+every start needs the PC, and "Restart" in RenkuOS cannot come back by itself.
+
+Installed on the eMMC, the AC100 starts U-Boot by itself: the **power button** is enough,
+and a restart usually comes back to RenkuOS (some AC100s switch off
+instead). Recovery mode and tegrarcm keep working as before.
+
+### What the installation of U-Boot does
+
+Haiku cannot reach the hidden boot partitions of the eMMC, so U-Boot does it: the
+installer leaves U-Boot and a request on the small EFI partition of the eMMC, and the
+U-Boot of this release does the rest the next time it is started with tegrarcm. It:
+
+1. checks U-Boot's file (size and checksum) against the request;
+2. reads the boot partitions and checks the signature of the BCT of this AC100 and of
+   the bootloader it lists: the BCT also describes the memory chips, which differ between
+   AC100s, so it is not replaced but changed;
+3. saves the boot partitions as they were (`ac100-uboot/boot0.bin` and `boot1.bin` on the
+   EFI partition of the eMMC);
+4. writes U-Boot at the start of the second boot partition and reads it back;
+5. writes the changed BCT, which lists U-Boot first and **keeps the original bootloader
+   as the fallback**, and reads it back;
+6. checks everything again as the chip will read it, shows the outcome and waits for a
+   key.
+
+If any check fails, it writes nothing and says why. Only the first copy of the BCT is
+changed: the chip keeps further copies, with the original bootloader, and goes to them if
+the first one cannot be read. Should anything still go wrong, the AC100 keeps starting
+with tegrarcm as before: recovery mode is in the chip and cannot be overwritten.
+
+This installation is new and has not been tried on a real AC100 yet: its logic was checked
+on a PC against the boot partitions of an AC100 (`tools/ac100-uboot-install`). If you try
+it, please report how it went; if you prefer to wait, leave the box unticked.
 
 ## If something goes wrong
 

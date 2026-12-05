@@ -1,0 +1,31 @@
+From b56e4aa122620f6db9278c9a29e1081db83b954a Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Sat, 5 Dec 2026 14:58:13 +0100
+Subject: [PATCH 04/18] usb_webcam: build the USB Video Class support
+
+UVCCamDevice and UVCDeframer were left out of the build in 2011, when
+the GSoC UVC work was merged unfinished, so usb_webcam found no UVC
+camera at all. With the isochronous stream the data pump can now read
+one, and the deframer checks the payload headers since #549.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ src/add-ons/media/media-add-ons/usb_webcam/Jamfile | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/Jamfile b/src/add-ons/media/media-add-ons/usb_webcam/Jamfile
+index 0d3cb0e4fb..8a09c31ffa 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/Jamfile
++++ b/src/add-ons/media/media-add-ons/usb_webcam/Jamfile
+@@ -28,7 +28,7 @@ addonSources =
+ 	QuickCamDevice.cpp
+ 	SonixCamDevice.cpp
+ 	NW80xCamDevice.cpp
+-#	UVCCamDevice.cpp UVCDeframer.cpp
++	UVCCamDevice.cpp UVCDeframer.cpp
+ ;
+ 
+ ## colorspace transforms sources
+-- 
+2.39.5
+

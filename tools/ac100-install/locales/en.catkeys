@@ -1,0 +1,54 @@
+1	english	application/x-vnd.atomozero-AC100-InstallLauncher	4109050141
+Ready to install	InstallWindow		Ready to install
+RenkuOS is on the internal memory. Switch the AC100 off, remove the microSD card and start it again: U-Boot then starts RenkuOS from the internal memory.	InstallWindow		RenkuOS is on the internal memory. Switch the AC100 off, remove the microSD card and start it again: U-Boot then starts RenkuOS from the internal memory.
+Restart needed (step 1 of 2 done)	InstallWindow		Restart needed (step 1 of 2 done)
+U-Boot could not be prepared for the internal memory: see the details. RenkuOS is installed all the same.	InstallWindow		U-Boot could not be prepared for the internal memory: see the details. RenkuOS is installed all the same.
+The installation has two steps, with a restart from the microSD card between them.	InstallWindow		The installation has two steps, with a restart from the microSD card between them.
+The internal memory is prepared (step 1 of 2 is done). Now the system running from the microSD card, home folder included, is copied to it.	InstallWindow		The internal memory is prepared (step 1 of 2 is done). Now the system running from the microSD card, home folder included, is copied to it.
+Copying the boot files	InstallWindow		Copying the boot files
+Preparing the internal memory	InstallWindow		Preparing the internal memory
+Copying the system	InstallWindow		Copying the system
+Ready to install (step 2 of 2)	InstallWindow		Ready to install (step 2 of 2)
+Writing everything to the memory	InstallWindow		Writing everything to the memory
+Cancel	InstallWindow		Cancel
+Internal memory: %size%.	InstallWindow		Internal memory: %size%.
+This replaces Android, or whatever is on the internal memory now, with the system running from the microSD card, home folder included.	InstallWindow		This replaces Android, or whatever is on the internal memory now, with the system running from the microSD card, home folder included.
+Install	InstallWindow		Install
+Formatting	InstallWindow		Formatting
+Also install U-Boot on the internal memory: the power button then starts the AC100, without the PC	InstallWindow		Also install U-Boot on the internal memory: the power button then starts the AC100, without the PC
+U-Boot is not installed yet: start the AC100 from the PC once more, as now but without the microSD card. U-Boot then installs itself on the internal memory, shows how it went and waits for a key. From then on the power button starts the AC100.	InstallWindow		U-Boot is not installed yet: start the AC100 from the PC once more, as now but without the microSD card. U-Boot then installs itself on the internal memory, shows how it went and waits for a key. From then on the power button starts the AC100.
+The system on the microSD card (%used%) does not fit in the %room% of the internal memory, with %spare% to spare. Delete some files and try again.	InstallWindow		The system on the microSD card (%used%) does not fit in the %room% of the internal memory, with %spare% to spare. Delete some files and try again.
+The RenkuOS volume on the internal memory has %total%, %free% of them free.	InstallWindow		The RenkuOS volume on the internal memory has %total%, %free% of them free.
+Done	InstallWindow		Done
+Restart	InstallWindow		Restart
+%size% GB	InstallWindow		%size% GB
+The installation stopped	InstallWindow		The installation stopped
+A RenkuOS image was written straight to the internal memory: this overwrote the boot data the installer keeps, and it cannot install from here. Restore the backup of the internal memory, or Android, first: see INSTALL.md.	InstallWindow		A RenkuOS image was written straight to the internal memory: this overwrote the boot data the installer keeps, and it cannot install from here. Restore the backup of the internal memory, or Android, first: see INSTALL.md.
+RenkuOS is not running from the microSD card. Start the AC100 from the microSD card with the RenkuOS image, then open \"Install to internal memory\" there.	InstallWindow		RenkuOS is not running from the microSD card. Start the AC100 from the microSD card with the RenkuOS image, then open \"Install to internal memory\" there.
+The new partition table is written. Haiku reads it when it starts: restart the AC100 from the microSD card, then open \"Install to internal memory\" again for step 2.\n\nIf U-Boot was sent from the PC with tegrarcm, the AC100 does not come back by itself: switch it off and start it from the PC again, as the first time.	InstallWindow		The new partition table is written. Haiku reads it when it starts: restart the AC100 from the microSD card, then open \"Install to internal memory\" again for step 2.\n\nIf U-Boot was sent from the PC with tegrarcm, the AC100 does not come back by itself: switch it off and start it from the PC again, as the first time.
+Details:	InstallWindow		Details:
+RenkuOS gets %room%, all the internal memory after its first 48 MB; the system takes %used% of it.	InstallWindow		RenkuOS gets %room%, all the internal memory after its first 48 MB; the system takes %used% of it.
+Checking the internal memory	InstallWindow		Checking the internal memory
+Copying the home folder	InstallWindow		Copying the home folder
+Ready to install (step 1 of 2)	InstallWindow		Ready to install (step 1 of 2)
+No internal memory of 8, 16 or 32 GB was found.	InstallWindow		No internal memory of 8, 16 or 32 GB was found.
+Install again	InstallWindow		Install again
+The installer stopped. What it said is in the details below.	InstallWindow		The installer stopped. What it said is in the details below.
+RenkuOS cannot be installed	InstallWindow		RenkuOS cannot be installed
+The first 16 MB of the internal memory, with the boot data of the AC100, are never touched.	InstallWindow		The first 16 MB of the internal memory, with the boot data of the AC100, are never touched.
+\"Install again\" repeats the installation.	InstallWindow		\"Install again\" repeats the installation.
+Looking at the internal memory (eMMC) of this AC100. Nothing is written yet.	InstallWindow		Looking at the internal memory (eMMC) of this AC100. Nothing is written yet.
+THE FIRST 16 MB OF THE INTERNAL MEMORY CHANGED. Do not switch the AC100 off: copy the log (/boot/home/ac100-install.log) and ask for help.	InstallWindow		THE FIRST 16 MB OF THE INTERNAL MEMORY CHANGED. Do not switch the AC100 off: copy the log (/boot/home/ac100-install.log) and ask for help.
+Everything on the internal memory after its first 16 MB is erased: Android and its data, or an earlier RenkuOS with its files.\n\nIf it holds anything you want to keep, copy the whole internal memory to the PC first (U-Boot, \"Internal eMMC as USB disk\").\n\nErase the internal memory and install RenkuOS?	InstallWindow		Everything on the internal memory after its first 16 MB is erased: Android and its data, or an earlier RenkuOS with its files.\n\nIf it holds anything you want to keep, copy the whole internal memory to the PC first (U-Boot, \"Internal eMMC as USB disk\").\n\nErase the internal memory and install RenkuOS?
+Install…	InstallWindow		Install…
+Erase and install	InstallWindow		Erase and install
+Formatting the internal memory, then copying the system and the home folder. This takes a while: do not switch the AC100 off.	InstallWindow		Formatting the internal memory, then copying the system and the home folder. This takes a while: do not switch the AC100 off.
+The internal memory has neither the original Android layout nor an earlier installation of RenkuOS, so the installer does not know what it would erase. Restore the backup of the internal memory, or Android, first: see INSTALL.md.	InstallWindow		The internal memory has neither the original Android layout nor an earlier installation of RenkuOS, so the installer does not know what it would erase. Restore the backup of the internal memory, or Android, first: see INSTALL.md.
+Install to internal memory	System name		Install to internal memory
+RenkuOS is installed	InstallWindow		RenkuOS is installed
+RenkuOS is already installed on the internal memory. Installing again replaces it, and its home folder, with the system running from the microSD card.	InstallWindow		RenkuOS is already installed on the internal memory. Installing again replaces it, and its home folder, with the system running from the microSD card.
+Close	InstallWindow		Close
+Installing	InstallWindow		Installing
+Check again	InstallWindow		Check again
+Writing the new partition table.	InstallWindow		Writing the new partition table.
+Prepare the memory…	InstallWindow		Prepare the memory…

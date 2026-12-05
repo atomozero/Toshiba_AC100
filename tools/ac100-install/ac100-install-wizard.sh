@@ -56,7 +56,21 @@ case "$answer" in
 	y|Y|yes|YES) ;;
 	*) echo "Nothing was changed."; pause 0 ;;
 esac
-ac100-install partition || pause 1
+ac100-install partition
+status=$?
+if [ $status -eq 3 ]; then
+	# The partition table of an earlier installation is already there: no
+	# restart, straight on to the copy.
+	echo
+	echo "Phase 2 of 2: copying the system to the internal memory."
+	echo
+	ac100-install install || pause 1
+	echo
+	echo "Done. Switch the AC100 off, remove the microSD card and start it"
+	echo "again: U-Boot then starts RenkuOS from the internal memory."
+	pause 0
+fi
+[ $status -eq 0 ] || pause 1
 cat <<'EOF'
 
 Phase 1 is done. Restart the AC100 from the microSD card now (Haiku must

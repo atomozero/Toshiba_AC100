@@ -43,6 +43,8 @@
 
 
 static const uint32 kSectorSize = 512;
+static const int kExitPartitioned = 3;
+	// "partition" found the table there already: go on with "install"
 static const off_t kMB = 1024 * 1024;
 static const off_t kProtectedSize = 16 * kMB;
 	// never written, and checked before and after every phase
@@ -64,9 +66,15 @@ static const char* kSourceEfiMount = "/AC100-SD-EFI";
 static const char* kStateFile
 	= "/boot/home/config/settings/ac100-install";
 static const char* kLogFile = "/boot/home/ac100-install.log";
+static const char* kUBootImage
+	= "/boot/system/data/ac100-install/u-boot-ac100.bin";
 
 static FILE* sLog;
 static bool sTest;
+static bool sGui;
+	// AC100_INSTALL_GUI=1: "Install to internal memory" runs us, and reads
+	// the facts from the lines starting with '@', to say them in the user's
+	// language
 	// AC100_INSTALL_TEST=1, for QEMU: the disk may be removable and the
 	// system may run from another kind of disk
 
@@ -88,6 +96,21 @@ say(const char* format, ...)
 		va_end(args);
 		fflush(sLog);
 	}
+}
+
+
+static void
+gui(const char* format, ...)
+{
+	if (!sGui)
+		return;
+	va_list args;
+	va_start(args, format);
+	printf("@");
+	vprintf(format, args);
+	printf("\n");
+	va_end(args);
+	fflush(stdout);
 }
 
 
@@ -253,7 +276,7 @@ boot_device()
 
 
 /*!	The eMMC is the MMC disk that is not the boot disk and has the size of
-	the AC100's eMMC: 16 GB on most units, 8 GB on some.
+	an AC100's eMMC: 16 GB on most units, 8 or 32 GB on some.
 */
 static bool
 find_emmc(Disk& disk, std::string& error)
@@ -262,6 +285,7 @@ find_emmc(Disk& disk, std::string& error)
 	say("Boot partition: %s\n", boot.c_str());
 	if (boot.compare(0, 14, "/dev/disk/mmc/") != 0 && !sTest) {
 		error = "Haiku must run from the microSD card (/dev/disk/mmc/...)";
+		gui("stop not_sd");
 		return false;
 	}
 
@@ -295,7 +319,7 @@ find_emmc(Disk& disk, std::string& error)
 		say("  %s: %lld MB, %s\n", raw.c_str(), (long long)(size / kMB),
 			geometry.removable ? "removable" : "fixed");
 		if (geometry.bytes_per_sector != kSectorSize || size < 7000 * kMB
-			|| size > 17000 * kMB || (geometry.removable && !sTest)) {
+			|| size > 34000 * kMB || (geometry.removable && !sTest)) {
 			continue;
 		}
 		disk.path = raw;
@@ -307,10 +331,12 @@ find_emmc(Disk& disk, std::string& error)
 	closedir(dir);
 
 	if (found != 1) {
-		error = found == 0 ? "no 8 or 16 GB eMMC found"
+		error = found == 0 ? "no 8, 16 or 32 GB eMMC found"
 			: "more than one disk looks like the eMMC";
+		gui("stop no_emmc");
 		return false;
 	}
+	gui("disk %lld", (long long)(disk.size / kMB));
 	return true;
 }
 
@@ -322,6 +348,7 @@ find_emmc(Disk& disk, std::string& error)
 static bool
 check_android_layout(int fd, std::string& error)
 {
+	say("Looking for the stock Android layout:\n");
 	uint8 sector[kSectorSize];
 	if (!read_at(fd, kAndroidMbr, sector, kSectorSize)
 		|| sector[510] != 0x55 || sector[511] != 0xaa) {
@@ -351,7 +378,26 @@ check_android_layout(int fd, std::string& error)
 		return false;
 	}
 	say("  found the Android data area (extended partition) at 717.5 MB\n");
+	gui("found android");
 	return true;
+}
+
+
+/*!	Whether a RenkuOS image was written straight to the eMMC from the PC:
+	its MBR is in the first sector, with the EFI partition at 4 MB. Its BFS
+	partition is only as large as the image, and the first 16 MB no longer
+	hold the AC100's own data, which this program never writes.
+*/
+static bool
+is_raw_image(int fd)
+{
+	uint8 sector[kSectorSize];
+	if (!read_at(fd, 0, sector, kSectorSize) || sector[510] != 0x55
+		|| sector[511] != 0xaa) {
+		return false;
+	}
+	// first partition entry: the start sector is at offset 8
+	return le32(sector + 446 + 8) == 4 * kMB / kSectorSize;
 }
 
 
@@ -405,7 +451,10 @@ check_space(const Layout& layout, std::string& error)
 		* kSectorSize;
 	say("  the system on the microSD card uses %lld MB, the Haiku partition "
 		"has %lld MB\n", (long long)(used / kMB), (long long)(room / kMB));
+	gui("space %lld %lld %lld", (long long)(used / kMB),
+		(long long)(room / kMB), (long long)(kSpare / kMB));
 	if (used + kSpare > room) {
+		gui("stop no_space");
 		char text[200];
 		snprintf(text, sizeof(text), "the system uses %lld MB, more than fits "
 			"in the %lld MB of the Haiku partition with %lld MB to spare: "
@@ -634,9 +683,11 @@ phase_partition(Disk& disk, const Layout& layout, bool dryRun)
 	say("  read back: correct\n");
 
 	uint32 after;
-	if (!protected_checksum(disk.fd, &after) || after != before)
+	if (!protected_checksum(disk.fd, &after) || after != before) {
+		gui("stop protected_changed");
 		return fail("THE PROTECTED AREA CHANGED (%08lx -> %08lx)",
 			(unsigned long)before, (unsigned long)after);
+	}
 	say("  protected area unchanged (%08lx)\n", (unsigned long)after);
 
 	if (!save_state("partitioned", before))
@@ -677,8 +728,69 @@ find_sd_efi(std::string& path)
 }
 
 
+/*!	Asks U-Boot to install itself on the eMMC: puts its image and a request
+	in ac100-uboot/ on the EFI partition of the eMMC, mounted at
+	\a efiMount. The next time the AC100 starts the U-Boot of this release
+	(sent over USB), its "ac100_uboot" command finds them, checks the boot
+	partitions, and in \a mode "install" writes U-Boot there and a BCT that
+	starts it first, keeping the bootloader the unit had as the fallback;
+	"check" only saves what it would write. Haiku itself cannot reach the
+	boot partitions.
+*/
+static bool
+stage_uboot(const char* efiMount, const char* mode)
+{
+	FILE* file = fopen(kUBootImage, "rb");
+	if (file == NULL) {
+		say("  cannot open %s\n", kUBootImage);
+		return false;
+	}
+	std::vector<uint8> image(2 * kMB);
+	size_t length = fread(image.data(), 1, image.size(), file);
+	bool tooLarge = fgetc(file) != EOF;
+	fclose(file);
+	if (length == 0 || tooLarge) {
+		say("  %s has a wrong size\n", kUBootImage);
+		return false;
+	}
+	uint32 crc = crc32(image.data(), length);
+
+	char path[256];
+	snprintf(path, sizeof(path), "%s/ac100-uboot", efiMount);
+	mkdir(path, 0755);
+	snprintf(path, sizeof(path), "%s/ac100-uboot/u-boot.bin", efiMount);
+	file = fopen(path, "wb");
+	bool ok = file != NULL && fwrite(image.data(), 1, length, file) == length;
+	if (file != NULL)
+		ok = fclose(file) == 0 && ok;
+
+	// read it back: U-Boot checks the CRC too, but better to know now
+	std::vector<uint8> check(length + 1);
+	file = ok ? fopen(path, "rb") : NULL;
+	ok = file != NULL && fread(check.data(), 1, check.size(), file) == length
+		&& memcmp(check.data(), image.data(), length) == 0;
+	if (file != NULL)
+		fclose(file);
+
+	snprintf(path, sizeof(path), "%s/ac100-uboot/request.txt", efiMount);
+	file = ok ? fopen(path, "w") : NULL;
+	ok = file != NULL && fprintf(file, "mode=%s\nsize=%zu\ncrc32=%08lx\n",
+		mode, length, (unsigned long)crc) > 0;
+	if (file != NULL)
+		ok = fclose(file) == 0 && ok;
+	if (!ok) {
+		say("  cannot write the U-Boot request on the EFI partition\n");
+		return false;
+	}
+	say("  U-Boot (%zu bytes, crc32 %08lx) and the request (%s) are in "
+		"ac100-uboot/ on the EFI partition of the eMMC\n", length,
+		(unsigned long)crc, mode);
+	return true;
+}
+
+
 static int
-phase_install(Disk& disk, const Layout& layout)
+phase_install(Disk& disk, const Layout& layout, const char* ubootMode)
 {
 	// The backup GPT is what tells phase 1 was done; the state file only
 	// adds the checksum taken before it wrote anything.
@@ -696,6 +808,7 @@ phase_install(Disk& disk, const Layout& layout)
 	uint32 phase1Checksum;
 	if (load_state(phase, phase1Checksum)) {
 		if (phase1Checksum != savedChecksum) {
+			gui("stop protected_changed");
 			return fail("THE PROTECTED AREA CHANGED since phase 1 (%08lx -> "
 				"%08lx)", (unsigned long)phase1Checksum,
 				(unsigned long)savedChecksum);
@@ -730,6 +843,7 @@ phase_install(Disk& disk, const Layout& layout)
 	if (!confirm("INSTALL"))
 		return fail("not confirmed");
 
+	gui("step format");
 	if (run("mkfs -q -t fat -o 'fat 16' %s 'AC100 EFI'", efiDevice.c_str())
 			!= 0
 		|| run("mkfs -q -t bfs %s Haiku", haikuDevice.c_str()) != 0) {
@@ -751,16 +865,21 @@ phase_install(Disk& disk, const Layout& layout)
 	// views, only their writable parts are copied, the rest comes from the
 	// packages. The package state is left out, so that the new system does
 	// its first boot processing like a fresh image.
+	gui("step system");
 	failed |= run("mkdir -p %s/system/cache/package-repositories "
 		"%s/system/cache/tmp %s/system/var/empty %s/system/var/log",
 		kTargetMount, kTargetMount, kTargetMount, kTargetMount);
 	failed |= run("copyattr -d -r /boot/system/packages %s/system/",
 		kTargetMount);
 	failed |= run("rm -rf %s/system/packages/administrative", kTargetMount);
+	// the installer is only needed on the microSD card
+	failed |= run("rm -f %s/system/packages/ac100_install-*.hpkg",
+		kTargetMount);
 	failed |= run("copyattr -d -r /boot/system/settings %s/system/",
 		kTargetMount);
 	failed |= run("copyattr -d -r /boot/system/non-packaged %s/system/",
 		kTargetMount);
+	gui("step home");
 	failed |= run("mkdir -p %s/home/config/cache %s/home/config/var",
 		kTargetMount, kTargetMount);
 	failed |= run("cd /boot/home && for f in * .[!.]*; do "
@@ -770,7 +889,10 @@ phase_install(Disk& disk, const Layout& layout)
 		"copyattr -d -r /boot/home/config/$d %s/home/config/ || exit 1; done",
 		kTargetMount);
 	failed |= run("rm -rf %s/home/config/packages/administrative "
-		"%s/home/config/settings/ac100-install", kTargetMount, kTargetMount);
+		"%s/home/config/settings/ac100-install "
+		"\"%s/home/Desktop/Install to internal memory\"", kTargetMount,
+		kTargetMount, kTargetMount);
+	gui("step boot");
 	failed |= run("cp -r %s/EFI %s/", kSourceEfiMount, kEfiMount);
 	failed |= run("for f in %s/*.dtb %s/*.scr; do [ -e \"$f\" ] && cp \"$f\" "
 		"%s/; done; true", kSourceEfiMount, kSourceEfiMount, kEfiMount);
@@ -780,16 +902,37 @@ phase_install(Disk& disk, const Layout& layout)
 	if (failed != 0)
 		return fail("copying failed");
 
+	if (ubootMode != NULL) {
+		say("\nU-Boot for the internal memory:\n");
+		if (stage_uboot(kEfiMount, ubootMode))
+			gui("uboot staged");
+		else
+			gui("uboot failed");
+	}
+
+	gui("step finish");
 	run("sync");
+	fs_info targetInfo;
+	if (fs_stat_dev(dev_for_path(kTargetMount), &targetInfo) == 0) {
+		say("\nThe Haiku volume on the eMMC has %lld MB, %lld MB of them "
+			"free.\n", (long long)(targetInfo.total_blocks
+				* targetInfo.block_size / kMB),
+			(long long)(targetInfo.free_blocks * targetInfo.block_size / kMB));
+		gui("volume %lld %lld", (long long)(targetInfo.total_blocks
+				* targetInfo.block_size / kMB),
+			(long long)(targetInfo.free_blocks * targetInfo.block_size / kMB));
+	}
 	run("unmount %s", kSourceEfiMount);
 	run("unmount %s", kEfiMount);
 	run("unmount %s", kTargetMount);
 
 	say("\nChecksum of the protected first 16 MB:\n");
 	uint32 after;
-	if (!protected_checksum(disk.fd, &after) || after != savedChecksum)
+	if (!protected_checksum(disk.fd, &after) || after != savedChecksum) {
+		gui("stop protected_changed");
 		return fail("THE PROTECTED AREA CHANGED (%08lx -> %08lx)",
 			(unsigned long)savedChecksum, (unsigned long)after);
+	}
 	say("  unchanged (%08lx)\n", (unsigned long)after);
 
 	save_state("installed", after);
@@ -803,12 +946,24 @@ int
 main(int argc, char** argv)
 {
 	const char* command = argc > 1 ? argv[1] : "check";
-	if (strcmp(command, "check") != 0 && strcmp(command, "partition") != 0
-		&& strcmp(command, "install") != 0) {
-		fprintf(stderr, "usage: %s [check | partition | install]\n", argv[0]);
+	// "install uboot" also asks U-Boot to install itself on the eMMC (see
+	// stage_uboot()), "install uboot-check" asks it only to check
+	const char* ubootMode = NULL;
+	if (argc > 2 && strcmp(argv[2], "uboot") == 0)
+		ubootMode = "install";
+	else if (argc > 2 && strcmp(argv[2], "uboot-check") == 0)
+		ubootMode = "check";
+	if ((strcmp(command, "check") != 0 && strcmp(command, "partition") != 0
+			&& strcmp(command, "install") != 0)
+		|| (argc > 2 && (ubootMode == NULL
+			|| strcmp(command, "install") != 0))) {
+		fprintf(stderr, "usage: %s [check | partition | install "
+			"[uboot | uboot-check]]\n", argv[0]);
 		return 2;
 	}
 
+	sGui = getenv("AC100_INSTALL_GUI") != NULL
+		&& strcmp(getenv("AC100_INSTALL_GUI"), "1") == 0;
 	sTest = getenv("AC100_INSTALL_TEST") != NULL
 		&& strcmp(getenv("AC100_INSTALL_TEST"), "1") == 0;
 	sLog = fopen(kLogFile, "a");
@@ -825,20 +980,51 @@ main(int argc, char** argv)
 		return fail("cannot open %s: %s", disk.path.c_str(), strerror(errno));
 	say("eMMC: %s\n", disk.path.c_str());
 
-	if (!check_android_layout(disk.fd, error))
-		return fail("%s", error.c_str());
-
 	Layout layout = compute_layout(disk);
+
+	// An eMMC installed before by this program can be installed again: its
+	// backup GPT is the one we would write.
+	std::string gptError;
+	bool installedBefore = check_gpt(disk, layout, gptError);
+	if (installedBefore) {
+		gui("found earlier");
+		say("  found an earlier installation of RenkuOS (its partition table "
+			"is the one this program writes): it will be replaced\n");
+	} else if (!check_android_layout(disk.fd, error)) {
+		if (is_raw_image(disk.fd))
+			gui("stop raw_image");
+		else
+			gui("stop not_stock");
+		if (is_raw_image(disk.fd)) {
+			return fail("a RenkuOS image was written straight to the eMMC, so "
+				"its system partition is only as large as the image and the "
+				"AC100's own boot data in the first 16 MB is gone. This "
+				"program cannot repair that: restore the eMMC backup made "
+				"before (or Android), then run it again. See INSTALL.md.");
+		}
+		return fail("%s", error.c_str());
+	}
+
 	if (!check_space(layout, error))
 		return fail("%s", error.c_str());
 
 	if (strcmp(command, "install") == 0)
-		return phase_install(disk, layout);
+		return phase_install(disk, layout, ubootMode);
 
-	if (check_gpt(disk, layout, error)) {
-		say("\nThe backup GPT is already there.\n");
-		if (strcmp(command, "partition") == 0)
-			return 0;
+	if (installedBefore) {
+		show_plan(disk, layout);
+		say("\nThe partition table is already there: nothing to write in "
+			"phase 1, and no restart is needed.\n");
+		if (strcmp(command, "partition") == 0) {
+			uint32 checksum;
+			if (!protected_checksum(disk.fd, &checksum)
+				|| !save_state("partitioned", checksum)) {
+				return fail("cannot save %s", kStateFile);
+			}
+			say("Run \"ac100-install install\" now.\n");
+			return kExitPartitioned;
+		}
+		return 0;
 	}
 	return phase_partition(disk, layout, strcmp(command, "check") == 0);
 }

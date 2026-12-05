@@ -13,6 +13,27 @@ microSD card of 8 GB or more and start the AC100 from it with U-Boot: the steps 
 [INSTALL.md](INSTALL.md); how to use it day by day in [USING.md](USING.md). Nothing is
 written to the internal eMMC unless you choose to.
 
+## Installing on the internal memory
+
+When RenkuOS runs well from the microSD card, **Install to internal memory** on its
+desktop moves it to the eMMC, in place of Android. It is a window that guides you:
+
+1. It looks at the eMMC first and writes nothing: it shows its size (8, 16 or 32 GB) and
+   how much of it RenkuOS gets, all of it after the first 48 MB. If something is not as
+   expected it says why, in plain words, and stops.
+2. Over Android it works in two steps, with a restart in between (Haiku reads a new
+   partition table only when it starts); over an earlier RenkuOS in one. The first 16 MB
+   of the eMMC, with the NVIDIA boot data and the original bootloader, are never written.
+3. It copies the system, your home folder (settings, Wi-Fi networks, files) and the boot
+   files, and shows each phase. The system on the eMMC does not carry the installer.
+4. Optionally, tick **Also install U-Boot on the internal memory**: the AC100 then starts
+   with the power button, without the PC. U-Boot installs itself the next time it is
+   started over USB: it checks the boot configuration of your unit, keeps the original
+   bootloader as the fallback, and writes nothing if any check fails.
+
+It speaks English and Italian. Back up the eMMC first; the full steps, and why the AC100
+needs a modified U-Boot, are in [INSTALL.md](INSTALL.md#installing-on-the-internal-memory).
+
 ## What works
 
 | Component | Status |
@@ -30,9 +51,12 @@ written to the internal eMMC unless you choose to.
 | Battery-backed clock (TPS6586x) | works |
 | Power off | works |
 | Restart | needs U-Boot in the eMMC |
+| Installing on the eMMC (window, English and Italian), U-Boot on the eMMC on request | works |
+| USB webcams (UVC, uncompressed and MJPEG, `usb_webcam`), CodyCam | works (tested with an AUKEY PC-LM1E at 320x240) |
 | 2D GPU (GR2D via host1x) | first tests, not yet used by the system |
 | Bluetooth: HID keyboards, mice and gamepads (tested with an Xbox Wireless Controller and the internal CSR adapter), speakers as the audio output | works |
-| Webcam, 3D GPU, suspend | to do |
+| Built-in webcam | does not answer on its USB port, under U-Boot either: hardware |
+| 3D GPU, suspend | to do |
 
 Details in [docs/STATUS.md](docs/STATUS.md) and [docs/ROADMAP.md](docs/ROADMAP.md) (in
 Italian), and in [docs/AC100_ENERGIA_E_SCOPERTE.md](docs/AC100_ENERGIA_E_SCOPERTE.md)
@@ -45,6 +69,9 @@ Italian), and in [docs/AC100_ENERGIA_E_SCOPERTE.md](docs/AC100_ENERGIA_E_SCOPERT
 | `docs/` | status, roadmap, hardware map, boot procedure, driver inventory (mostly in Italian) |
 | `patches/renkuos/` | the changes to RenkuOS as a patch series, base in `BASE.txt` |
 | `scripts/` | microSD image creation, RCM boot, QEMU tests, BFS tools |
+| `tools/ac100-install/` | the installer for the internal memory (window and command line) |
+| `tools/ac100-uboot-install/` | host test of how U-Boot builds the boot configuration, against dumps of an AC100 |
+| `u-boot/` | the U-Boot patches (NVEC keyboard, boot menu, installation on the eMMC) and its configuration |
 | `tests/` | test and diagnostic programs to run on the AC100 (`ac100audio`, `ac100usb`, `ac100ec`, `ac100power`, `mictest`, `memtest`, ...) |
 | `packaging/` | scripts for packages built on Linux, and ARM ports (doomgeneric, rtelevision) |
 
@@ -155,9 +182,10 @@ APPS=0 G=~/haiku-arm/haiku/generated.arm scripts/make-ac100-image.sh ~/haiku-arm
 cd ~/haiku-arm
 git clone https://source.denx.de/u-boot/u-boot.git
 cd u-boot
-make O=../build-uboot-paz00 paz00_defconfig
-cat ../Toshiba_AC100/u-boot/paz00-ums.config >> ../build-uboot-paz00/.config
-make O=../build-uboot-paz00 olddefconfig
+git checkout 8d534cec
+git am ../Toshiba_AC100/u-boot/patches/*.patch
+cp ../Toshiba_AC100/u-boot/paz00-ac100_defconfig configs/
+make O=../build-uboot-paz00 paz00-ac100_defconfig
 make O=../build-uboot-paz00 CROSS_COMPILE=arm-linux-gnueabihf- -j$(nproc)
 mkdir -p ~/haiku-arm/Toshiba_AC100/out/uboot-ums
 cp ../build-uboot-paz00/u-boot-dtb-tegra.bin ~/haiku-arm/Toshiba_AC100/out/uboot-ums/
@@ -168,8 +196,10 @@ cd tegrarcm && ./autogen.sh && ./configure --prefix=$HOME/haiku-arm/tegrarcm-ins
 cp ~/haiku-arm/tegrarcm-install/bin/tegrarcm ~/haiku-arm/Toshiba_AC100/out/
 ```
 
-`paz00-ums.config` adds `ums` and fastboot on the mini-USB port to U-Boot: they are used to
-back up the eMMC from the PC. For reading the BCT and booting see
+The patches add the internal keyboard (NVEC), the boot menu and the command that installs
+U-Boot on the eMMC when the installer asks for it; `paz00-ac100_defconfig` turns them on,
+with `ums` and fastboot on the mini-USB port (used to back up the eMMC from the PC).
+`tools/ac100-uboot-install/run-tests.sh` checks the boot configuration logic on the PC. For reading the BCT and booting see
 [docs/AC100_BOOT.md](docs/AC100_BOOT.md) (Italian) and `scripts/ac100-rcm.sh`.
 
 ### 7. On the AC100
