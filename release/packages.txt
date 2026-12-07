@@ -6,6 +6,17 @@ wpa_supplicant
 ralink_wifi_firmwares
 # the regular haiku package requires it (Japanese text)
 noto_sans_cjk_jp
+# libraries the regular system packages are built with (release-packages.py
+# skips the requires of the haiku packages): the TIFF and WebP translators,
+# fontconfig in app_server, the Debugger command line, the MIDI synth and its
+# SoundFont; and the system sounds of the regular image
+tiff
+libwebp
+fontconfig
+libedit
+libvorbis
+timgmsoundfont
+sounds_community_default
 ca_root_certificates
 # needed by libidn2 and libpsl (curl, wget), which come with the system
 # image without it
