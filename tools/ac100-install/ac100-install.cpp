@@ -1029,13 +1029,14 @@ running_uboot_version(std::string& version)
 
 
 /*!	The RenkuOS U-Boot has "-renkuos" in its version (CONFIG_LOCALVERSION);
-	the one of the first release with the installer did not have it yet.
+	the ones built before that carry the commit of our patched tree
+	(2026.10-g27388b1f5b6a, "-dirty" when built with local changes).
 */
 static bool
 is_renkuos_uboot(const std::string& version)
 {
 	return version.find("-renkuos") != std::string::npos
-		|| version == "2026.10-g27388b1f5b6a";
+		|| version.compare(0, 21, "2026.10-g27388b1f5b6a") == 0;
 }
 
 
@@ -1091,6 +1092,8 @@ main(int argc, char** argv)
 		say("TEST MODE (AC100_INSTALL_TEST=1)\n");
 	say("ac100-install %s\n", command);
 
+	check_uboot();
+
 	Disk disk;
 	std::string error;
 	if (!find_emmc(disk, error))
@@ -1099,7 +1102,6 @@ main(int argc, char** argv)
 	if (disk.fd < 0)
 		return fail("cannot open %s: %s", disk.path.c_str(), strerror(errno));
 	say("eMMC: %s\n", disk.path.c_str());
-	check_uboot();
 
 	Layout layout = compute_layout(disk);
 
