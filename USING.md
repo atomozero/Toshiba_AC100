@@ -94,8 +94,9 @@ desktop. In the Terminal: git, curl, ssh, nano, htop and the usual tools.
 
 ## Things that do not work yet
 
-- The **built-in webcam**: on our AC100 it does not answer on USB, most likely a
-  hardware fault of the camera module or of its cable; tell us if yours does. USB
+- The **built-in webcam**: on our AC100 it does not answer on USB, a hardware
+  fault of that unit. On other AC100s it answers, but it does not work with the
+  current image yet; tell us if yours does. USB
   webcams work, with BubiCam: 320x240 is clean, at 640x480 and above our camera still
   loses part of its frames.
 - 3D acceleration and suspend.

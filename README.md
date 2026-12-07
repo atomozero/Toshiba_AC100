@@ -55,7 +55,7 @@ needs a modified U-Boot, are in [INSTALL.md](INSTALL.md#installing-on-the-intern
 | USB webcams (UVC, uncompressed and MJPEG, `usb_webcam`), CodyCam | works (tested with an AUKEY PC-LM1E at 320x240) |
 | 2D GPU (GR2D via host1x) | first tests, not yet used by the system |
 | Bluetooth: HID keyboards, mice and gamepads (tested with an Xbox Wireless Controller and the internal CSR adapter), speakers as the audio output | works |
-| Built-in webcam | does not answer on its USB port, under U-Boot either: hardware |
+| Built-in webcam | broken on our unit (no answer on its USB port, under U-Boot either); it answers on other units, but does not work with the current image yet |
 | 3D GPU, suspend | to do |
 
 Details in [docs/STATUS.md](docs/STATUS.md) and [docs/ROADMAP.md](docs/ROADMAP.md) (in
