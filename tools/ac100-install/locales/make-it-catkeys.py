@@ -75,6 +75,12 @@ T = {
 "The RenkuOS volume on the internal memory has %total%, %free% of them free.":
  "Il volume di RenkuOS nella memoria interna ha %total%, di cui %free% liberi.",
 "Prepare the memory\u2026": "Prepara la memoria\u2026",
+'WARNING: this AC100 was started by U-Boot %version%, not by the RenkuOS one.':
+ 'ATTENZIONE: questo AC100 è stato avviato da U-Boot %version%, non da quello di RenkuOS.',
+'WARNING: this AC100 was started by an older U-Boot, not by the RenkuOS one.':
+ 'ATTENZIONE: questo AC100 è stato avviato da un U-Boot più vecchio, non da quello di RenkuOS.',
+'Other U-Boot versions most likely do not find RenkuOS on the internal memory. Install only if you will start the AC100 with the RenkuOS U-Boot: from the PC with tegrarcm, or installed on the internal memory with the option below.':
+ "Le altre versioni di U-Boot molto probabilmente non trovano RenkuOS nella memoria interna. Installa solo se poi avvierai l'AC100 con l'U-Boot di RenkuOS: dal PC con tegrarcm, oppure installato nella memoria interna con l'opzione qui sotto.",
 }
 def un(s): return s.replace('\\n','\n').replace('\\t','\t').replace('\\"','"').replace('\\\\','\\')
 def esc(s): return s.replace('\\','\\\\').replace('\n','\\n').replace('\t','\\t').replace('"','\\"')

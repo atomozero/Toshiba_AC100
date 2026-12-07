@@ -18,6 +18,11 @@
  *                                 partitions, copies the system and the home
  *                                 folder, sets up the EFI partition
  *
+ * The GPT has no protective MBR in front of it (the first sector belongs to
+ * the AC100's boot data), and only a U-Boot built with Tegra partition
+ * support, like the RenkuOS one, accepts that: the check says which U-Boot
+ * started the AC100 and warns when it is another one.
+ *
  * Every step checks the previous one and stops at the first surprise. Both
  * writing phases ask to type a confirmation, and compare a checksum of the
  * protected area before and after.
@@ -38,6 +43,7 @@
 #include <fs_info.h>
 #include <OS.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -942,6 +948,120 @@ phase_install(Disk& disk, const Layout& layout, const char* ubootMode)
 }
 
 
+// #pragma mark - the U-Boot that started the AC100
+
+
+static uint32
+fdt32(const uint8* p)
+{
+	return ((uint32)p[0] << 24) | ((uint32)p[1] << 16) | ((uint32)p[2] << 8)
+		| p[3];
+}
+
+
+/*!	Reads the version U-Boot wrote in /chosen/u-boot,version of the device
+	tree it handed to Haiku. False when there is none: no device tree, or a
+	U-Boot older than 2023, which does not write it.
+*/
+static bool
+running_uboot_version(std::string& version)
+{
+	int fd = open("/dev/bus/fdt/blob", O_RDONLY);
+	if (fd < 0)
+		return false;
+	std::vector<uint8> blob;
+	uint8 buffer[4096];
+	ssize_t bytes;
+	while ((bytes = read(fd, buffer, sizeof(buffer))) > 0
+		&& blob.size() < 1024 * 1024) {
+		blob.insert(blob.end(), buffer, buffer + bytes);
+	}
+	close(fd);
+	if (blob.size() < 40 || fdt32(&blob[0]) != 0xd00dfeed)
+		return false;
+
+	size_t size = std::min((size_t)fdt32(&blob[4]), blob.size());
+	size_t structs = fdt32(&blob[8]);
+	size_t strings = fdt32(&blob[12]);
+	size_t offset = structs;
+	int depth = 0;
+	bool inChosen = false;
+	while (offset + 4 <= size) {
+		uint32 token = fdt32(&blob[offset]);
+		offset += 4;
+		if (token == 1) {
+			// FDT_BEGIN_NODE, with its name
+			const char* name = (const char*)&blob[offset];
+			size_t length = strnlen(name, size - offset);
+			depth++;
+			if (depth == 2)
+				inChosen = strcmp(name, "chosen") == 0;
+			offset = (offset + length + 1 + 3) & ~(size_t)3;
+		} else if (token == 2) {
+			// FDT_END_NODE
+			if (depth == 2)
+				inChosen = false;
+			depth--;
+		} else if (token == 3) {
+			// FDT_PROP: length, name offset, value
+			if (offset + 8 > size)
+				return false;
+			uint32 length = fdt32(&blob[offset]);
+			uint32 nameOffset = fdt32(&blob[offset + 4]);
+			offset += 8;
+			if (offset + length > size)
+				return false;
+			if (inChosen && depth == 2 && strings + nameOffset < size
+				&& strcmp((const char*)&blob[strings + nameOffset],
+					"u-boot,version") == 0) {
+				version.assign((const char*)&blob[offset],
+					strnlen((const char*)&blob[offset], length));
+				return !version.empty();
+			}
+			offset = (offset + length + 3) & ~(size_t)3;
+		} else if (token == 4) {
+			// FDT_NOP
+		} else
+			break;
+	}
+	return false;
+}
+
+
+/*!	The RenkuOS U-Boot has "-renkuos" in its version (CONFIG_LOCALVERSION);
+	the one of the first release with the installer did not have it yet.
+*/
+static bool
+is_renkuos_uboot(const std::string& version)
+{
+	return version.find("-renkuos") != std::string::npos
+		|| version == "2026.10-g27388b1f5b6a";
+}
+
+
+static void
+check_uboot()
+{
+	std::string version;
+	if (!running_uboot_version(version)) {
+		gui("uboot unknown");
+		say("U-Boot: the one that started this AC100 does not say its "
+			"version, so it is not the RenkuOS one\n");
+	} else if (is_renkuos_uboot(version)) {
+		gui("uboot renkuos %s", version.c_str());
+		say("U-Boot: %s, the RenkuOS one\n", version.c_str());
+		return;
+	} else {
+		gui("uboot other %s", version.c_str());
+		say("U-Boot: %s, not the RenkuOS one\n", version.c_str());
+	}
+	say("  WARNING: other U-Boot versions most likely do not find RenkuOS on "
+		"the internal memory (its partition table has no protective MBR). "
+		"Start the AC100 with the RenkuOS U-Boot afterwards: from the PC "
+		"with tegrarcm, or installed on the eMMC.\n");
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -979,6 +1099,7 @@ main(int argc, char** argv)
 	if (disk.fd < 0)
 		return fail("cannot open %s: %s", disk.path.c_str(), strerror(errno));
 	say("eMMC: %s\n", disk.path.c_str());
+	check_uboot();
 
 	Layout layout = compute_layout(disk);
 

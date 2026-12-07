@@ -185,6 +185,8 @@ private:
 			bool				fInstalledBefore;
 			bool				fUBootWanted;
 			bool				fUBootStaged;
+			bool				fOtherUBoot;	// not the RenkuOS one started us
+			BString				fUBootVersion;
 			long long			fDisk;			// all sizes in MB
 			long long			fUsed;
 			long long			fRoom;
@@ -203,6 +205,7 @@ InstallWindow::InstallWindow()
 	fInstalledBefore(false),
 	fUBootWanted(false),
 	fUBootStaged(false),
+	fOtherUBoot(false),
 	fDisk(0),
 	fUsed(0),
 	fRoom(0),
@@ -410,6 +413,20 @@ InstallWindow::_SetStep(Step step)
 				text << "\n" << B_TRANSLATE("The installation has two steps, "
 					"with a restart from the microSD card between them.");
 			}
+			if (fOtherUBoot) {
+				BString warning(fUBootVersion.Length() > 0
+					? B_TRANSLATE("WARNING: this AC100 was started by "
+						"U-Boot %version%, not by the RenkuOS one.")
+					: B_TRANSLATE("WARNING: this AC100 was started by an "
+						"older U-Boot, not by the RenkuOS one."));
+				warning.ReplaceFirst("%version%", fUBootVersion.String());
+				text << "\n\n" << warning << " " << B_TRANSLATE("Other "
+					"U-Boot versions most likely do not find RenkuOS on the "
+					"internal memory. Install only if you will start the "
+					"AC100 with the RenkuOS U-Boot: from the PC with "
+					"tegrarcm, or installed on the internal memory with the "
+					"option below.");
+			}
 			fTitle->SetText(step == kStepReadyToPartition
 				? B_TRANSLATE("Ready to install (step 1 of 2)")
 				: _ReadState() == "partitioned"
@@ -504,6 +521,8 @@ InstallWindow::_Run(const char* command, const char* confirmation,
 	fStopDetail = "";
 	if (strcmp(command, "check") == 0) {
 		fInstalledBefore = false;
+		fOtherUBoot = false;
+		fUBootVersion = "";
 		fDisk = fUsed = fRoom = fSpare = 0;
 	}
 	BString header("\n$ ac100-install ");
@@ -546,6 +565,13 @@ InstallWindow::_Fact(const char* fact)
 		fVolumeFree = b;
 	} else if (strcmp(fact, "uboot staged") == 0)
 		fUBootStaged = true;
+	else if (strncmp(fact, "uboot other ", 12) == 0) {
+		fOtherUBoot = true;
+		fUBootVersion = fact + 12;
+	} else if (strcmp(fact, "uboot unknown") == 0) {
+		fOtherUBoot = true;
+		fUBootVersion = "";
+	}
 	else if (strncmp(fact, "found earlier", 13) == 0)
 		fInstalledBefore = true;
 	else if (sscanf(fact, "stop %63s", word) == 1) {

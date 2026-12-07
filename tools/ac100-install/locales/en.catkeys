@@ -52,3 +52,6 @@ Installing	InstallWindow		Installing
 Check again	InstallWindow		Check again
 Writing the new partition table.	InstallWindow		Writing the new partition table.
 Prepare the memory…	InstallWindow		Prepare the memory…
+WARNING: this AC100 was started by U-Boot %version%, not by the RenkuOS one.	InstallWindow		WARNING: this AC100 was started by U-Boot %version%, not by the RenkuOS one.
+WARNING: this AC100 was started by an older U-Boot, not by the RenkuOS one.	InstallWindow		WARNING: this AC100 was started by an older U-Boot, not by the RenkuOS one.
+Other U-Boot versions most likely do not find RenkuOS on the internal memory. Install only if you will start the AC100 with the RenkuOS U-Boot: from the PC with tegrarcm, or installed on the internal memory with the option below.	InstallWindow		Other U-Boot versions most likely do not find RenkuOS on the internal memory. Install only if you will start the AC100 with the RenkuOS U-Boot: from the PC with tegrarcm, or installed on the internal memory with the option below.
