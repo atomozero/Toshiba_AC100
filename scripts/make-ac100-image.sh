@@ -57,7 +57,7 @@ cp "$G/haiku-mmc.image" "$OUT"
 
 # The build sometimes leaves BOOTARM.EFI empty (copying the BeOS version
 # attribute of a rebuilt loader to the FAT partition fails): copy it again.
-LOADER=$G/objects/haiku/arm/release/system/boot/efi/haiku_loader.efi
+LOADER=${LOADER:-$G/objects/haiku/arm/release/system/boot/efi/haiku_loader.efi}
 mcopy -o -i "$OUT@@$ESP" "$LOADER" ::EFI/BOOT/BOOTARM.EFI
 size=$(mdir -i "$OUT@@$ESP" ::EFI/BOOT/BOOTARM.EFI | awk '/BOOTARM/ {print $3}')
 [ "$size" = "$(stat -c %s "$LOADER")" ] \
