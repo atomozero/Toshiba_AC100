@@ -14,23 +14,32 @@
 #   yt_dlp         yt-dlp, for YouTube in Cinema
 #   salagiochi     SalaGiochi and "Add games", with the libretro cores
 #
+# ONLY="ac100_install" (a list) builds only those packages.
+#
 # Needs the cross tools environment of apps-extra (scripts/env.sh there), the
 # SalaGiochi sources in $SALAGIOCHI, the built cores in $CORES and the U-Boot
 # of the release in $UBOOT.
 set -e
 OUTDIR=$(realpath "${1:?usage: $0 <output folder>}")
 HERE=$(cd "$(dirname "$0")/.." && pwd)
+ONLY=${ONLY:-}
+want() { [ -z "$ONLY" ] || [[ " $ONLY " == *" $1 "* ]]; }
+INSTALL_VERSION=1.1.1
 . "$HOME/haiku-arm/apps-extra/scripts/env.sh"
 SALAGIOCHI=${SALAGIOCHI:-$HOME/haiku-arm/salagiochi}
-CORES=${CORES:?the folder with the *_libretro.so cores}
+if want salagiochi; then
+	CORES=${CORES:?the folder with the *_libretro.so cores}
+fi
 # the U-Boot of the release (u-boot-dtb-tegra.bin, the u-boot-ac100.bin sent
 # with tegrarcm): the installer can put it on the eMMC
 UBOOT=${UBOOT:?the u-boot-dtb-tegra.bin of the release}
 # the single-file release of yt-dlp (Cinema plays YouTube with it) and its
 # version, e.g. YTDLP=~/Downloads/yt-dlp YTDLP_VERSION=2026.11.23; check it
 # against the SHA2-256SUMS of that release first
-YTDLP=${YTDLP:?the yt-dlp file of a yt-dlp release}
-YTDLP_VERSION=${YTDLP_VERSION:?the version of that yt-dlp release}
+if want yt_dlp; then
+	YTDLP=${YTDLP:?the yt-dlp file of a yt-dlp release}
+	YTDLP_VERSION=${YTDLP_VERSION:?the version of that yt-dlp release}
+fi
 FIXATTR=$HERE/packaging/fix-attributes.sh
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -43,6 +52,7 @@ printf '#!/bin/sh\nexit 0\n' > "$W/hostbin/mimeset"
 printf '#!/bin/sh\nexit 0\n' > "$W/hostbin/addattr"
 chmod +x "$W/hostbin/"*
 
+if want ac100_install; then
 # -------------------------------------------------------------- ac100_install
 S=$HERE/tools/ac100-install
 ST=$W/ac100_install
@@ -69,7 +79,7 @@ ln -s "../../../../apps/Install to internal memory" \
 	"$ST/data/deskbar/menu/Applications/Install to internal memory"
 cat > "$W/ac100_install.PackageInfo" <<EOF
 name			ac100_install
-version			1.1.0-1
+version			$INSTALL_VERSION-1
 architecture	arm
 summary			"Installs RenkuOS on the internal memory of the Toshiba AC100"
 description		"\"Install to internal memory\" copies the system started from the microSD card to the internal eMMC of the Toshiba AC100 (8, 16 or 32 GB), without touching the NVIDIA boot data and the original bootloader in the first 16 MB. A window guides through it; the work is done by ac100-install, which can also be used from the Terminal."
@@ -85,9 +95,9 @@ urls			{
 	"https://github.com/atomozero/Toshiba_AC100"
 }
 provides		{
-	ac100_install = 1.1.0
-	cmd:ac100_install = 1.1.0
-	app:Install_to_internal_memory = 1.1.0
+	ac100_install = $INSTALL_VERSION
+	cmd:ac100_install = $INSTALL_VERSION
+	app:Install_to_internal_memory = $INSTALL_VERSION
 }
 requires		{
 	haiku
@@ -95,8 +105,10 @@ requires		{
 }
 EOF
 bash "$HOME/haiku-arm/apps-extra/scripts/mkpkg.sh" "$ST" "$W/ac100_install.PackageInfo" \
-	"$OUTDIR/ac100_install-1.1.0-1-arm.hpkg"
+	"$OUTDIR/ac100_install-$INSTALL_VERSION-1-arm.hpkg"
+fi
 
+if want yt_dlp; then
 # --------------------------------------------------------------------- yt_dlp
 # HaikuPorts has no yt-dlp for ARM; Cinema needs it for YouTube
 ST=$W/yt_dlp
@@ -130,7 +142,9 @@ requires		{
 EOF
 bash "$HOME/haiku-arm/apps-extra/scripts/mkpkg.sh" "$ST" "$W/yt_dlp.PackageInfo" \
 	"$OUTDIR/yt_dlp-$YTDLP_VERSION-1-any.hpkg"
+fi
 
+if want salagiochi; then
 # ----------------------------------------------------------------- salagiochi
 B=$W/salagiochi-build
 git clone -q "$SALAGIOCHI" "$B"
@@ -191,11 +205,15 @@ requires		{
 EOF
 bash "$HOME/haiku-arm/apps-extra/scripts/mkpkg.sh" "$ST" "$W/salagiochi.PackageInfo" \
 	"$OUTDIR/salagiochi-1.0.0-1-arm.hpkg"
+fi
 
-rm -f "$OUTDIR/orig/ac100_install-1.1.0-1-arm.hpkg" \
-	"$OUTDIR/orig/salagiochi-1.0.0-1-arm.hpkg"
-bash "$FIXATTR" "$OUTDIR/ac100_install-1.1.0-1-arm.hpkg" \
-	"$OUTDIR/salagiochi-1.0.0-1-arm.hpkg"
+FIX=()
+want ac100_install && FIX+=("$OUTDIR/ac100_install-$INSTALL_VERSION-1-arm.hpkg")
+want salagiochi && FIX+=("$OUTDIR/salagiochi-1.0.0-1-arm.hpkg")
+for f in "${FIX[@]}"; do
+	rm -f "$OUTDIR/orig/$(basename "$f")"
+done
+[ ${#FIX[@]} -eq 0 ] || bash "$FIXATTR" "${FIX[@]}"
 bash "$HOME/haiku-arm/apps-extra/scripts/check-d16.sh" -q "$OUTDIR"/*.hpkg \
 	2>/dev/null || true
 ls -l "$OUTDIR"
