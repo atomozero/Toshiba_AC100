@@ -129,10 +129,13 @@ if [ -n "${RELEASE:-}" ]; then
 	# haiku/arm/packaging/packages): the image itself stays the minimum one,
 	# whose other packages HaikuPorts does not have for ARM
 	if [ -n "${SYSTEM_PACKAGES:-}" ]; then
+		# the names in the image: its build folder may hold newer packages
+		inimage=$(bfs "ls $P" 2>/dev/null | awk '{print $NF}')
 		for n in haiku haiku_datatranslators haiku_loader; do
-			old=$("$PACKAGE_TOOL" list -i "$PP/$n.hpkg" | sed -n 's/^\tversion: //p')
+			old=$(echo "$inimage" | grep -E "^$n-r1~[^-]*-[0-9]+-arm\.hpkg$")
+			[ -n "$old" ] || { echo "$n not found in the image"; exit 1; }
 			new=$("$PACKAGE_TOOL" list -i "$SYSTEM_PACKAGES/$n.hpkg" | sed -n 's/^\tversion: //p')
-			cmds+=("rm $P/$n-$old-arm.hpkg"
+			cmds+=("rm $P/$old"
 				"cp -f :$SYSTEM_PACKAGES/$n.hpkg $P/$n-$new-arm.hpkg")
 		done
 		PP=$SYSTEM_PACKAGES
