@@ -100,8 +100,8 @@ desktop. In the Terminal: git, curl, ssh, nano, htop and the usual tools.
   webcams work, with BubiCam: 320x240 is clean, at 640x480 and above our camera still
   loses part of its frames.
 - 3D acceleration and suspend.
-- **Restarting** does not come back by itself when U-Boot was loaded over USB: switch the
-  AC100 off and start it again as in INSTALL.md.
+- **Restarting** does not come back by itself when U-Boot was loaded over USB (the original
+  bootloader starts): switch the AC100 off and start it again as in INSTALL.md.
 
 ## When something goes wrong
 

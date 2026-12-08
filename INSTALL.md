@@ -93,8 +93,9 @@ you start the AC100; the cable can be removed once U-Boot is running.
   on the desktop.
 - **Bluetooth**: pair keyboards, mice and gamepads in Preferences > Bluetooth. A gamepad
   appears in Preferences > Input with its battery level.
-- **Restarting** does not come back by itself while U-Boot is loaded over USB: switch the
-  AC100 off and start it again from step 3 (with U-Boot on the eMMC a restart works).
+- **Restarting** does not come back by itself while U-Boot is loaded over USB (the original
+  bootloader starts): switch the AC100 off and start it again from step 3 (with U-Boot on
+  the eMMC a restart works).
 - **SSH**: the server starts by itself, but lets nobody in until you set a password with
   `passwd` in the Terminal.
 
@@ -172,11 +173,14 @@ Its sources are the U-Boot patches in [u-boot/](u-boot/).
 ### Over USB or from the eMMC
 
 Sent over USB with tegrarcm (step 5), U-Boot lives only until the AC100 is switched off:
-every start needs the PC, and "Restart" in RenkuOS cannot come back by itself.
+every start needs the PC, and "Restart" in RenkuOS cannot come back by itself: it starts
+the original bootloader (Android, if it is still there). To have a restart switch the AC100
+off instead, add the line `arm_reboot_resets false` to
+`~/config/settings/kernel/drivers/kernel`.
 
 Installed on the eMMC, the AC100 starts U-Boot by itself: the **power button** is enough,
-and a restart usually comes back to RenkuOS (some AC100s switch off
-instead). Recovery mode and tegrarcm keep working as before.
+and a restart comes back to RenkuOS (since hrev60107+2268; earlier images switched the
+AC100 off). Recovery mode and tegrarcm keep working as before.
 
 ### What the installation of U-Boot does
 

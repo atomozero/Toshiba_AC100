@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Mon, 7 Dec 2026 16:18:07 +0100
+Subject: [PATCH 4/8] BMenuField: remove the mouse down filter when the menu
+ closes
+
+MouseDown() adds a filter to the window that drops every mouse down while
+the menu tracks, and only MouseUp() removed it. After a quick click, such
+as a tap on a touchpad, the mouse up comes before the menu opened and goes
+to the menu bar, so the filter stayed: from then on no click reached any
+view in the window, while mouse ups still did. SoundRecorder's buttons
+stopped working after its input menu was chosen that way.
+
+Remove the filter as well when the menu task sees the tracking end.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ src/kits/interface/MenuField.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/kits/interface/MenuField.cpp b/src/kits/interface/MenuField.cpp
+index 219c46b640..2f8f8bb390 100644
+--- a/src/kits/interface/MenuField.cpp
++++ b/src/kits/interface/MenuField.cpp
+@@ -1158,6 +1158,13 @@ BMenuField::_MenuTask()
+ 			return 0;
+ 
+ 		tracking = fMenuBar->fTracking;
++		if (!tracking && fMouseDownFilter->Looper() != NULL) {
++			// MouseUp() removes the filter only if the mouse up reaches us:
++			// after a quick click it can arrive before the menu opened, and
++			// go to the menu bar. Left there, the filter would drop every
++			// further click in the window.
++			Window()->RemoveCommonFilter(fMouseDownFilter);
++		}
+ 
+ 		UnlockLooper();
+ 	} while (tracking);
+-- 
+2.39.5
+

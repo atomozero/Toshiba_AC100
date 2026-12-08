@@ -1,0 +1,329 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Mon, 7 Dec 2026 16:24:40 +0100
+Subject: [PATCH 5/8] usb_webcam: publish the UVC frame sizes as a resolution
+ parameter
+
+CodyCam lists the sizes a video producer publishes as a discrete
+parameter of kind B_RESOLUTION and connects again after one is chosen,
+but usb_webcam published none, so its Resolution menu stayed empty.
+
+The UVC device now publishes the sizes the camera sends, uncompressed or
+as MJPEG when a JPEG translator can decode it, smallest first, with the
+value width << 16 | height. The chosen size is used when the consumer
+leaves the size to the camera: SuggestVideoFrame() offers it before
+320x240, and AcceptVideoFrame() takes it for a wildcard size. A size the
+camera does not send is refused.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ .../media-add-ons/usb_webcam/CamDevice.cpp    |  10 ++
+ .../media-add-ons/usb_webcam/CamDevice.h      |   1 +
+ .../media-add-ons/usb_webcam/Producer.cpp     |   9 +-
+ .../usb_webcam/addons/uvc/UVCCamDevice.cpp    | 140 +++++++++++++++++-
+ .../usb_webcam/addons/uvc/UVCCamDevice.h      |  10 ++
+ 5 files changed, 165 insertions(+), 5 deletions(-)
+
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp
+index 81cd216ba5..0c06b469c3 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp
++++ b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp
+@@ -230,6 +230,16 @@ CamDevice::AcceptVideoFrame(uint32 &width, uint32 &height)
+ }
+ 
+ 
++/*!	The size chosen for the next connection, if the device lets one be
++	chosen.
++*/
++status_t
++CamDevice::PreferredVideoFrame(uint32 &width, uint32 &height)
++{
++	return B_NOT_SUPPORTED;
++}
++
++
+ status_t
+ CamDevice::SetVideoFrame(BRect frame)
+ {
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h
+index a919e0e1e0..0fd66f1d91 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h
++++ b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h
+@@ -63,6 +63,7 @@ class CamDevice {
+ 
+ 	virtual status_t	SuggestVideoFrame(uint32 &width, uint32 &height);
+ 	virtual status_t	AcceptVideoFrame(uint32 &width, uint32 &height);
++	virtual status_t	PreferredVideoFrame(uint32 &width, uint32 &height);
+ 	virtual status_t	SetVideoFrame(BRect rect);
+ 	virtual BRect		VideoFrame() const { return fVideoFrame; };
+ 	virtual status_t	SetScale(float scale);
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/Producer.cpp b/src/add-ons/media/media-add-ons/usb_webcam/Producer.cpp
+index d6493c6476..4dc2ee95cc 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/Producer.cpp
++++ b/src/add-ons/media/media-add-ons/usb_webcam/Producer.cpp
+@@ -499,8 +499,13 @@ VideoProducer::PrepareToConnect(const media_source &source,
+ 
+ #ifdef FORCE_320_240
+ 	{
+-		format->u.raw_video.display.line_width = 320;
+-		format->u.raw_video.display.line_count = 240;
++		// unless a size was chosen through the resolution parameter
++		uint32 width = 320;
++		uint32 height = 240;
++		if (fCamDevice != NULL)
++			fCamDevice->PreferredVideoFrame(width, height);
++		format->u.raw_video.display.line_width = width;
++		format->u.raw_video.display.line_count = height;
+ 	}
+ #endif
+ #ifdef FORCE_160_120
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
+index 1ec228bdf6..f45841cdd9 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
++++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
+@@ -11,6 +11,8 @@
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
++
++#include <algorithm>
+ #include <ByteOrder.h>
+ #include <ParameterWeb.h>
+ #include <TranslatorFormats.h>
+@@ -77,6 +79,9 @@ UVCCamDevice::UVCCamDevice(CamDeviceAddon& _addon, BUSBDevice* _device)
+ 	fFormatIndex(1),
+ 	fFrameIndex(1),
+ 	fFrameInterval(333333),
++	fPreferredWidth(0),
++	fPreferredHeight(0),
++	fResolutionChange(0),
+ 	fCompressed(false),
+ 	fJPEGTranslatorChecked(false),
+ 	fHasJPEGTranslator(false),
+@@ -589,13 +594,93 @@ find_frame(const BList& frames, uint32 width, uint32 height)
+ }
+ 
+ 
++// The resolution parameter comes after the processing unit controls (0 to 13
++// from the first parameter id). Its values are width << 16 | height.
++static const int32 kResolutionParameter = 32;
++
++
++static int32
++resolution_value(uint32 width, uint32 height)
++{
++	return (int32)((width << 16) | (height & 0xffff));
++}
++
++
++static int
++compare_frame_area(const void* _a, const void* _b)
++{
++	const usb_video_frame_descriptor* a
++		= *(const usb_video_frame_descriptor**)_a;
++	const usb_video_frame_descriptor* b
++		= *(const usb_video_frame_descriptor**)_b;
++	uint32 areaA = (uint32)a->width * a->height;
++	uint32 areaB = (uint32)b->width * b->height;
++	if (areaA != areaB)
++		return areaA < areaB ? -1 : 1;
++	return (int)a->width - (int)b->width;
++}
++
++
++bool
++UVCCamDevice::_CanDecodeMJPEG()
++{
++	return fMJPEGFrames.CountItems() > 0 && _FindJPEGTranslator();
++}
++
++
++/*!	Publishes the sizes the camera sends, uncompressed or as MJPEG when it
++	can be decoded, as a discrete parameter of kind B_RESOLUTION. Applications
++	such as CodyCam list them; the chosen size is used when the consumer then
++	connects without asking for a size.
++*/
++void
++UVCCamDevice::_AddResolutionParameter(BParameterGroup* group)
++{
++	BList frames(fUncompressedFrames);
++	if (_CanDecodeMJPEG())
++		frames.AddList(&fMJPEGFrames);
++	if (frames.IsEmpty())
++		return;
++	frames.SortItems(compare_frame_area);
++
++	BDiscreteParameter* resolution = group->MakeDiscreteParameter(
++		fFirstParameterID + kResolutionParameter, B_MEDIA_RAW_VIDEO,
++		"Resolution", B_RESOLUTION);
++	if (resolution == NULL)
++		return;
++
++	uint32 lastWidth = 0;
++	uint32 lastHeight = 0;
++	for (int32 i = 0; i < frames.CountItems(); i++) {
++		const usb_video_frame_descriptor* descriptor
++			= (const usb_video_frame_descriptor*)frames.ItemAt(i);
++		if (descriptor->width == lastWidth && descriptor->height == lastHeight)
++			continue;
++		lastWidth = descriptor->width;
++		lastHeight = descriptor->height;
++
++		char name[32];
++		snprintf(name, sizeof(name), "%" B_PRIu32 "x%" B_PRIu32,
++			(uint32)lastWidth, (uint32)lastHeight);
++		resolution->AddItem(resolution_value(lastWidth, lastHeight), name);
++	}
++}
++
++
+ status_t
+ UVCCamDevice::SuggestVideoFrame(uint32& width, uint32& height)
+ {
+ 	printf("UVCCamDevice::SuggestVideoFrame(%" B_PRIu32 ", %" B_PRIu32 ")\n", width, height);
+ 	// As in AcceptVideoFrame(), the suggestion should probably just be the
+ 	// first advertised uncompressed format, but current applications prefer
+-	// 320x240, so this is tried first here as a suggestion.
++	// 320x240, so this is tried first here as a suggestion; a size chosen
++	// through the resolution parameter comes before it.
++	if (fPreferredWidth != 0) {
++		width = fPreferredWidth;
++		height = fPreferredHeight;
++		if (AcceptVideoFrame(width, height) == B_OK)
++			return B_OK;
++	}
+ 	width = 320;
+ 	height = 240;
+ 	if (AcceptVideoFrame(width, height) != B_OK) {
+@@ -630,14 +715,18 @@ UVCCamDevice::AcceptVideoFrame(uint32& width, uint32& height)
+ 		return B_OK;
+ 		*/
+ 
+-		width  = 320;
++		width = 320;
+ 		height = 240;
++		if (fPreferredWidth != 0) {
++			width = fPreferredWidth;
++			height = fPreferredHeight;
++		}
+ 	}
+ 
+ 	const usb_video_frame_descriptor* uncompressed
+ 		= find_frame(fUncompressedFrames, width, height);
+ 	const usb_video_frame_descriptor* mjpeg = NULL;
+-	if (fMJPEGFrames.CountItems() > 0 && _FindJPEGTranslator())
++	if (_CanDecodeMJPEG())
+ 		mjpeg = find_frame(fMJPEGFrames, width, height);
+ 
+ 	// Uncompressed frames need no decoding: they are taken unless the camera
+@@ -665,6 +754,17 @@ UVCCamDevice::AcceptVideoFrame(uint32& width, uint32& height)
+ }
+ 
+ 
++status_t
++UVCCamDevice::PreferredVideoFrame(uint32& width, uint32& height)
++{
++	if (fPreferredWidth == 0)
++		return B_NOT_SUPPORTED;
++	width = fPreferredWidth;
++	height = fPreferredHeight;
++	return B_OK;
++}
++
++
+ status_t
+ UVCCamDevice::_ProbeCommitFormat()
+ {
+@@ -1045,6 +1145,9 @@ UVCCamDevice::AddParameters(BParameterGroup* group, int32& index)
+ 			}
+ 		}
+ 	}
++
++	_AddResolutionParameter(group);
++	index = std::max(index, fFirstParameterID + kResolutionParameter + 1);
+ }
+ 
+ 
+@@ -1053,6 +1156,20 @@ UVCCamDevice::GetParameterValue(int32 id, bigtime_t* last_change, void* value,
+ 	size_t* size)
+ {
+ 	printf("UVCCAmDevice::GetParameterValue(%" B_PRId32 ")\n", id - fFirstParameterID);
++	if (id - fFirstParameterID == kResolutionParameter) {
++		if (*size < sizeof(int32))
++			return B_BAD_VALUE;
++		uint32 width = fPreferredWidth;
++		uint32 height = fPreferredHeight;
++		if (width == 0 && VideoFrame().IsValid()) {
++			width = VideoFrame().IntegerWidth() + 1;
++			height = VideoFrame().IntegerHeight() + 1;
++		}
++		*(int32*)value = resolution_value(width, height);
++		*size = sizeof(int32);
++		*last_change = fResolutionChange;
++		return B_OK;
++	}
+ 	float* currValue;
+ 	int* currValueInt;
+ 	int16 data;
+@@ -1173,6 +1290,23 @@ UVCCamDevice::SetParameterValue(int32 id, bigtime_t when, const void* value,
+ 	size_t size)
+ {
+ 	printf("UVCCamDevice::SetParameterValue(%" B_PRId32 ")\n", id - fFirstParameterID);
++	if (id - fFirstParameterID == kResolutionParameter) {
++		if (value == NULL || size != sizeof(int32))
++			return B_BAD_VALUE;
++		uint32 width = (uint32)*(const int32*)value >> 16;
++		uint32 height = (uint32)*(const int32*)value & 0xffff;
++		if (find_frame(fUncompressedFrames, width, height) == NULL
++			&& (!_CanDecodeMJPEG()
++				|| find_frame(fMJPEGFrames, width, height) == NULL)) {
++			return B_BAD_VALUE;
++		}
++		// Taken when the video is connected again, as the size of a
++		// running stream cannot change.
++		fPreferredWidth = width;
++		fPreferredHeight = height;
++		fResolutionChange = when;
++		return B_OK;
++	}
+ 	switch (id - fFirstParameterID) {
+ 		case 0:
+ 			// debug_printf("\tBrightness:\n");
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h
+index 2e0a4ac625..2cc6e19f65 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h
++++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h
+@@ -29,6 +29,8 @@ public:
+ 									uint32 &height);
+ 	virtual status_t			AcceptVideoFrame(uint32 &width,
+ 									uint32 &height);
++	virtual status_t			PreferredVideoFrame(uint32 &width,
++									uint32 &height);
+ 	virtual void				AddParameters(BParameterGroup *group,
+ 									int32 &index);
+ 	virtual status_t			GetParameterValue(int32 id,
+@@ -49,6 +51,9 @@ private:
+ 			status_t			_ProbeCommitFormat();
+ 			status_t			_SelectBestAlternate();
+ 			status_t			_SelectIdleAlternate();
++			bool				_CanDecodeMJPEG();
++			void				_AddResolutionParameter(
++									BParameterGroup* group);
+ 			void				_DecodeColor(uint8* dst, const uint8* src,
+ 									size_t srcLength, int32 width,
+ 									int32 height);
+@@ -83,6 +88,11 @@ private:
+ 			uint32				fFormatIndex;
+ 			uint32				fFrameIndex;
+ 			uint32				fFrameInterval;
++			uint32				fPreferredWidth;
++			uint32				fPreferredHeight;
++				// the size chosen through the resolution parameter, used
++				// when the consumer leaves the size to the camera
++			bigtime_t			fResolutionChange;
+ 			bool				fCompressed;
+ 			bool				fJPEGTranslatorChecked;
+ 			bool				fHasJPEGTranslator;
+-- 
+2.39.5
+

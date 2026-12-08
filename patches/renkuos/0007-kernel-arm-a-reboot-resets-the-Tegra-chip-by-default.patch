@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Tue, 8 Dec 2026 00:19:27 +0100
+Subject: [PATCH 7/8] kernel/arm: a reboot resets the Tegra chip by default
+
+U-Boot is installed on the eMMC of the AC100 now (the release installer
+puts it there, and booting from the microSD card goes through it too),
+so a chip reset comes back to RenkuOS. Switching the machine off on a
+reboot is only right when U-Boot is loaded over USB (RCM): that now
+needs "arm_reboot_resets false" in the kernel settings.
+---
+ src/system/kernel/arch/arm/arch_cpu.cpp | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/src/system/kernel/arch/arm/arch_cpu.cpp b/src/system/kernel/arch/arm/arch_cpu.cpp
+index 6e01b58cc1..3a4cbbbe15 100644
+--- a/src/system/kernel/arch/arm/arch_cpu.cpp
++++ b/src/system/kernel/arch/arm/arch_cpu.cpp
+@@ -91,10 +91,10 @@ arch_cpu_init(kernel_args *args)
+ #define TEGRA_PMC_CNTRL_MAIN_RST	(1 << 4)
+ 
+ static volatile uint32* sTegraPMC;
+-// After a chip reset the Toshiba AC100 starts its stock bootloader from the
+-// eMMC; Haiku only comes back if U-Boot is loaded again over USB (RCM). So a
+-// reboot switches the machine off instead, unless "arm_reboot_resets true"
+-// is in the kernel settings (for U-Boot installed on the eMMC).
++// A reboot resets the chip. With U-Boot installed on its eMMC, the Toshiba
++// AC100 comes back to Haiku from there. When U-Boot is loaded over USB (RCM)
++// instead, a chip reset starts the stock bootloader: "arm_reboot_resets
++// false" in the kernel settings then switches the machine off on a reboot.
+ static bool sRebootResets = true;
+ 
+ // set by the driver that can switch the machine off, like the embedded
+@@ -113,7 +113,7 @@ arch_cpu_init_post_vm(kernel_args *args)
+ 
+ 	void* settings = load_driver_settings("kernel");
+ 	sRebootResets = get_driver_boolean_parameter(settings, "arm_reboot_resets",
+-		false, true);
++		true, true);
+ 	unload_driver_settings(settings);
+ 
+ 	if (args->arch_args.pmc.start != 0) {
+@@ -143,8 +143,8 @@ status_t
+ arch_cpu_shutdown(bool reboot)
+ {
+ 	if (reboot && !sRebootResets && gArmPowerOffHook != NULL) {
+-		dprintf("reboot: switching off instead (\"arm_reboot_resets true\" "
+-			"resets the chip)\n");
++		dprintf("reboot: switching off instead (\"arm_reboot_resets false\" "
++			"in the kernel settings)\n");
+ 		reboot = false;
+ 	}
+ 
+-- 
+2.39.5
+

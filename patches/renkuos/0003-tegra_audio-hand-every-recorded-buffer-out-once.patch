@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Mon, 7 Dec 2026 15:54:22 +0100
+Subject: [PATCH 3/8] tegra_audio: hand every recorded buffer out once
+
+The buffer exchange follows the playback DMA, and the record DMA, which
+starts with it on the same clock, finishes its buffers at almost the same
+moment. The exchange took whichever buffer the record DMA had last
+finished right then: when its interrupt came a little after the playback
+one, that was the buffer of the previous exchange again, and when two had
+come, one was skipped. multi_audio drops a buffer it already had, so a
+third of the recording was lost, a few milliseconds every buffer, and the
+built-in microphone sounded metallic.
+
+Count the record buffers and wait, at most one buffer long, for the one
+after the buffer handed out last.
+
+Recording a 1 kHz tone from the speaker with the built-in microphone for
+22 s: before, 14.5 s of audio came, with 633 gaps and the tone smeared;
+now 21.6 s, no gaps, 1000.02 Hz.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ .../drivers/audio/tegra/tegra_audio.cpp       | 45 ++++++++++++++++++-
+ 1 file changed, 43 insertions(+), 2 deletions(-)
+
+diff --git a/src/add-ons/kernel/drivers/audio/tegra/tegra_audio.cpp b/src/add-ons/kernel/drivers/audio/tegra/tegra_audio.cpp
+index 72a4654b9e..3f8ab4284c 100644
+--- a/src/add-ons/kernel/drivers/audio/tegra/tegra_audio.cpp
++++ b/src/add-ons/kernel/drivers/audio/tegra/tegra_audio.cpp
+@@ -304,6 +304,9 @@ struct tegra_audio {
+ 	int32					recording;			// the buffer the DMA fills
+ 	int64					framesRecorded;
+ 	bigtime_t				recordTime;
++	sem_id					recordReadySem;		// released per record buffer
++	int64					recordBuffersDone;
++	int64					recordBuffersReported;	// by buffer_exchange()
+ 	uint8					speakerLevel[2];
+ 	uint8					headphoneLevel[2];
+ 	bool					speakerMuted;
+@@ -858,8 +861,11 @@ record_dma_interrupt(void* data)
+ 		(audio->recording + 1) % audio->bufferCount));
+ 	audio->framesRecorded += audio->bufferFrames;
+ 	audio->recordTime = system_time();
++	audio->recordBuffersDone++;
+ 	release_spinlock(&audio->interruptLock);
+-	return B_HANDLED_INTERRUPT;
++
++	release_sem_etc(audio->recordReadySem, 1, B_DO_NOT_RESCHEDULE);
++	return B_INVOKE_SCHEDULER;
+ }
+ 
+ 
+@@ -1040,6 +1046,11 @@ start_playback(tegra_audio* audio)
+ 		audio->recording = 0;
+ 		audio->framesRecorded = 0;
+ 		audio->recordTime = system_time();
++		audio->recordBuffersDone = 0;
++		audio->recordBuffersReported = 0;
++		while (acquire_sem_etc(audio->recordReadySem, 1, B_RELATIVE_TIMEOUT, 0)
++				== B_OK) {
++		}
+ 		write32(audio->dma, APBDMA_IRQ_MASK_SET, 1U << RECORD_DMA_CHANNEL);
+ 		volatile uint8* channel = audio->recordChannel;
+ 		uint32 recordCsr = DMA_CSR_FLOW | DMA_CSR_IE_EOC
+@@ -1800,6 +1811,31 @@ buffer_exchange(tegra_audio* audio, multi_buffer_info* data)
+ 	restore_interrupts(state);
+ 
+ 	if (audio->recordInterruptInstalled) {
++		// The exchange follows the playback DMA, and the record DMA, which
++		// started with it on the same clock, finishes its buffers at almost
++		// the same moment. Reading where it is right now handed out the
++		// buffer of the previous exchange again whenever its interrupt came
++		// a little later, or skipped one when two had come; multi_audio
++		// drops a buffer it already had, so a third of the recording was
++		// lost, a few milliseconds every buffer, and voices sounded
++		// metallic. Wait for the record buffer after the one handed out
++		// last, at most for one buffer.
++		bigtime_t bufferTime = (bigtime_t)audio->bufferFrames * 1000000
++			/ SAMPLE_RATE;
++		while (status == B_OK) {
++			state = disable_interrupts();
++			acquire_spinlock(&audio->interruptLock);
++			bool ready = audio->recordBuffersDone
++				> audio->recordBuffersReported;
++			release_spinlock(&audio->interruptLock);
++			restore_interrupts(state);
++			if (ready)
++				break;
++			if (acquire_sem_etc(audio->recordReadySem, 1,
++					B_CAN_INTERRUPT | B_RELATIVE_TIMEOUT, bufferTime) != B_OK)
++				break;
++		}
++
+ 		state = disable_interrupts();
+ 		acquire_spinlock(&audio->interruptLock);
+ 		// the buffer the DMA just filled
+@@ -1807,6 +1843,7 @@ buffer_exchange(tegra_audio* audio, multi_buffer_info* data)
+ 			% audio->bufferCount;
+ 		info.recorded_real_time = audio->recordTime;
+ 		info.recorded_frames_count = audio->framesRecorded;
++		audio->recordBuffersReported = audio->recordBuffersDone;
+ 		release_spinlock(&audio->interruptLock);
+ 		restore_interrupts(state);
+ 		info.flags = B_MULTI_BUFFER_PLAYBACK | B_MULTI_BUFFER_RECORD;
+@@ -2147,6 +2184,8 @@ tegra_audio_free_resources(tegra_audio* audio)
+ 		delete_area(audio->bufferArea);
+ 	if (audio->bufferReadySem >= B_OK)
+ 		delete_sem(audio->bufferReadySem);
++	if (audio->recordReadySem >= B_OK)
++		delete_sem(audio->recordReadySem);
+ 	if (audio->dmaArea >= B_OK)
+ 		delete_area(audio->dmaArea);
+ 	if (audio->i2sArea >= B_OK)
+@@ -2176,6 +2215,7 @@ tegra_audio_init_driver(device_node* node, void** _cookie)
+ 	audio->gpio = NULL;
+ 	audio->jackInterrupts = false;
+ 	audio->bufferReadySem = -1;
++	audio->recordReadySem = -1;
+ 	mutex_init(&audio->lock, "tegra audio");
+ 	B_INITIALIZE_SPINLOCK(&audio->interruptLock);
+ 
+@@ -2211,7 +2251,8 @@ tegra_audio_init_driver(device_node* node, void** _cookie)
+ 	audio->i2s += I2S1_BASE & (B_PAGE_SIZE - 1);
+ 
+ 	audio->bufferReadySem = create_sem(0, "tegra audio buffer ready");
+-	if (audio->bufferReadySem < B_OK) {
++	audio->recordReadySem = create_sem(0, "tegra audio record ready");
++	if (audio->bufferReadySem < B_OK || audio->recordReadySem < B_OK) {
+ 		tegra_audio_free_resources(audio);
+ 		return B_NO_MEMORY;
+ 	}
+-- 
+2.39.5
+

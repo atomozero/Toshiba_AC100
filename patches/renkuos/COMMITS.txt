@@ -1,6 +1,6 @@
-# The AC100 commits of the release on RenkuOS main b123b82860, oldest first.
-# 0001-AC100-tree-at-the-merge-of-RenkuOS-main-b123b82860.patch holds the AC100 tree at the merge of
-# RenkuOS main (769f397811); the patches after it are the commits since, one each.
+# The AC100 commits of the release on RenkuOS main ade16c2fba, oldest first.
+# 0001-AC100-tree-at-the-merge-of-RenkuOS-main-ade16c2fba.patch holds the AC100 tree at the merge of
+# RenkuOS main (1f249f2ed0); the patches after it are the commits since, one each.
 
 763a639c5f 2026-10-20 ARM: link kernel and loader against the cross-compiler libgcc
 2ac377c2cd 2026-10-20 ARM: link libroot and applications against the cross-compiler libsupc++ and libgcc
@@ -251,3 +251,11 @@ b56e4aa122 2026-12-05 usb_webcam: build the USB Video Class support
 88588a2a93 2026-12-05 minimum image: include the usb_audio driver
 4250c21cbe 2026-12-05 haiku package: only the Ralink Wi-Fi firmwares on ARM
 724c0074c5 2026-12-05 Renku repository: no netfs and no other Wi-Fi firmwares on ARM
+4acfce381e 2026-12-07 ralinkwifi: add the MSI RT3070 IDs 822b, 822c, 871b and 871c
+0f6d07b8ba 2026-12-07 build: take tiff, libwebp, fluidlite, libvorbis, libedit and fontconfig from external directories
+856240b65f 2026-12-07 tegra_audio: hand every recorded buffer out once
+5ebc94db48 2026-12-07 BMenuField: remove the mouse down filter when the menu closes
+029b4c6524 2026-12-07 usb_webcam: publish the UVC frame sizes as a resolution parameter
+73b2476e49 2026-12-07 usb_webcam: take uncompressed UVC frames when they are fast enough
+42f4738426 2026-12-08 kernel/arm: a reboot resets the Tegra chip by default
+91af95053e 2026-12-07 Bluetooth preferences: find the device menu item by its device

@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Mon, 7 Dec 2026 17:03:25 +0100
+Subject: [PATCH 6/8] usb_webcam: take uncompressed UVC frames when they are
+ fast enough
+
+The producer sends at most 5 frames per second, so an MJPEG stream that
+the camera sends faster than its uncompressed frames gives it nothing
+more, and costs decoding. Uncompressed frames are now taken unless the
+camera sends them less often than the producer needs, or does not send
+the size uncompressed.
+
+On a Toshiba AC100 (EHCI), the MJPEG frames of an AUKEY PC-LM1E arrive
+corrupted at 1280x720 and 1920x1080, while its uncompressed frames, sent
+at 5 to 30 frames per second at every size, are clean.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ .../usb_webcam/addons/uvc/UVCCamDevice.cpp          | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
+index f45841cdd9..4e86af8cb7 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
++++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
+@@ -598,6 +598,10 @@ find_frame(const BList& frames, uint32 width, uint32 height)
+ // from the first parameter id). Its values are width << 16 | height.
+ static const int32 kResolutionParameter = 32;
+ 
++// The time between the frames the producer sends, in the 100 ns units of
++// UVC: 5 frames per second (FIELD_RATE in Producer.cpp).
++static const uint32 kProducerFrameInterval = 2000000;
++
+ 
+ static int32
+ resolution_value(uint32 width, uint32 height)
+@@ -730,11 +734,14 @@ UVCCamDevice::AcceptVideoFrame(uint32& width, uint32& height)
+ 		mjpeg = find_frame(fMJPEGFrames, width, height);
+ 
+ 	// Uncompressed frames need no decoding: they are taken unless the camera
+-	// sends this size faster as MJPEG.
++	// sends this size as MJPEG only, or as uncompressed frames too slowly for
++	// the producer, which sends at most kProducerFrameInterval apart. A
++	// faster MJPEG stream gives it nothing more.
+ 	const usb_video_frame_descriptor* descriptor = uncompressed;
+ 	if (mjpeg != NULL && (uncompressed == NULL
+-			|| mjpeg->default_frame_interval
+-				< uncompressed->default_frame_interval)) {
++			|| (uncompressed->default_frame_interval > kProducerFrameInterval
++				&& mjpeg->default_frame_interval
++					< uncompressed->default_frame_interval))) {
+ 		descriptor = mjpeg;
+ 	}
+ 	if (descriptor == NULL) {
+-- 
+2.39.5
+

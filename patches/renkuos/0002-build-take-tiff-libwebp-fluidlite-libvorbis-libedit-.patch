@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Mon, 7 Dec 2026 15:39:14 +0100
+Subject: [PATCH 2/8] build: take tiff, libwebp, fluidlite, libvorbis, libedit
+ and fontconfig from external directories
+
+HaikuPorts has no arm (32-bit) packages for them, so the TIFF and WebP
+translators, the MIDI synth, the Debugger command line and fontconfig in
+app_server were left out of the ARM images. As for libpng, a package
+built elsewhere and extracted can be named with HAIKU_EXTERNAL_<NAME>_DIR;
+the repository packages are still preferred when they exist.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ build/jam/BuildFeatures | 61 +++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 55 insertions(+), 6 deletions(-)
+
+diff --git a/build/jam/BuildFeatures b/build/jam/BuildFeatures
+index 585b900496..fbb2ba3385 100644
+--- a/build/jam/BuildFeatures
++++ b/build/jam/BuildFeatures
+@@ -260,7 +260,16 @@ if $(HAIKU_EXTERNAL_FFMPEG_DIR) && ! [ IsPackageAvailable ffmpeg6_devel ] {
+ 
+ 
+ # Fluidlite
+-if [ IsPackageAvailable fluidlite_devel ] && [ IsPackageAvailable libvorbis_devel ] {
++if $(HAIKU_EXTERNAL_FLUIDLITE_DIR) && $(HAIKU_EXTERNAL_LIBVORBIS_DIR)
++		&& ! [ IsPackageAvailable fluidlite_devel ] {
++	# built elsewhere for the target (an extracted package), when the
++	# repositories have none for it
++	SetBuildFeatureAttribute fluidlite : headers
++		: [ FDirName $(HAIKU_EXTERNAL_FLUIDLITE_DIR) develop headers ] ;
++	SetBuildFeatureAttribute fluidlite : library
++		: [ FDirName $(HAIKU_EXTERNAL_FLUIDLITE_DIR) develop lib libfluidlite-static.a ] ;
++	EnableBuildFeatures fluidlite ;
++} else if [ IsPackageAvailable fluidlite_devel ] && [ IsPackageAvailable libvorbis_devel ] {
+ 	ExtractBuildFeatureArchives fluidlite :
+ 		file: devel fluidlite_devel
+ 			library: $(developLibDir)/libfluidlite-static.a
+@@ -274,7 +283,15 @@ if [ IsPackageAvailable fluidlite_devel ] && [ IsPackageAvailable libvorbis_deve
+ 
+ 
+ # Libvorbis
+-if [ IsPackageAvailable libvorbis_devel ] {
++if $(HAIKU_EXTERNAL_LIBVORBIS_DIR) && ! [ IsPackageAvailable libvorbis_devel ] {
++	# built elsewhere for the target (an extracted package), when the
++	# repositories have none for it
++	SetBuildFeatureAttribute libvorbis : headers
++		: [ FDirName $(HAIKU_EXTERNAL_LIBVORBIS_DIR) develop headers ] ;
++	SetBuildFeatureAttribute libvorbis : library
++		: [ FDirName $(HAIKU_EXTERNAL_LIBVORBIS_DIR) lib libvorbisfile.so.3 ] ;
++	EnableBuildFeatures libvorbis ;
++} else if [ IsPackageAvailable libvorbis_devel ] {
+ 	ExtractBuildFeatureArchives libvorbis :
+ 		file: base libvorbis
+ 			runtime: lib
+@@ -307,7 +324,15 @@ if [ IsPackageAvailable freetype_devel ] {
+ }
+ 
+ # fontconfig
+-if [ IsPackageAvailable fontconfig_devel ] {
++if $(HAIKU_EXTERNAL_FONTCONFIG_DIR) && ! [ IsPackageAvailable fontconfig_devel ] {
++	# built elsewhere for the target (an extracted package), when the
++	# repositories have none for it
++	SetBuildFeatureAttribute fontconfig : headers
++		: [ FDirName $(HAIKU_EXTERNAL_FONTCONFIG_DIR) develop headers ] [ FDirName $(HAIKU_EXTERNAL_FONTCONFIG_DIR) develop headers fontconfig ] ;
++	SetBuildFeatureAttribute fontconfig : library
++		: [ FDirName $(HAIKU_EXTERNAL_FONTCONFIG_DIR) lib libfontconfig.so ] ;
++	EnableBuildFeatures fontconfig ;
++} else if [ IsPackageAvailable fontconfig_devel ] {
+ 	ExtractBuildFeatureArchives fontconfig :
+ 		file: base fontconfig
+ 			runtime: lib
+@@ -464,7 +489,15 @@ if [ IsPackageAvailable zlib_devel ] {
+ 
+ 
+ # libedit
+-if [ IsPackageAvailable libedit_devel ] {
++if $(HAIKU_EXTERNAL_LIBEDIT_DIR) && ! [ IsPackageAvailable libedit_devel ] {
++	# built elsewhere for the target (an extracted package), when the
++	# repositories have none for it
++	SetBuildFeatureAttribute libedit : headers
++		: [ FDirName $(HAIKU_EXTERNAL_LIBEDIT_DIR) develop headers ] ;
++	SetBuildFeatureAttribute libedit : library
++		: [ FDirName $(HAIKU_EXTERNAL_LIBEDIT_DIR) lib libedit.so ] ;
++	EnableBuildFeatures libedit ;
++} else if [ IsPackageAvailable libedit_devel ] {
+ 	ExtractBuildFeatureArchives libedit :
+ 		file: base libedit
+ 			runtime: lib
+@@ -495,7 +528,15 @@ if [ IsPackageAvailable qrencode_kdl_devel ] {
+ 
+ 
+ # tiff
+-if [ IsPackageAvailable tiff_devel ] {
++if $(HAIKU_EXTERNAL_TIFF_DIR) && ! [ IsPackageAvailable tiff_devel ] {
++	# built elsewhere for the target (an extracted package), when the
++	# repositories have none for it
++	SetBuildFeatureAttribute tiff : headers
++		: [ FDirName $(HAIKU_EXTERNAL_TIFF_DIR) develop headers ] ;
++	SetBuildFeatureAttribute tiff : library
++		: [ FDirName $(HAIKU_EXTERNAL_TIFF_DIR) lib libtiff.so ] ;
++	EnableBuildFeatures tiff ;
++} else if [ IsPackageAvailable tiff_devel ] {
+ 	ExtractBuildFeatureArchives tiff :
+ 		file: base tiff
+ 			runtime: lib
+@@ -563,7 +604,15 @@ if [ IsPackageAvailable libraw_devel ] {
+ 
+ 
+ # libwebp
+-if [ IsPackageAvailable libwebp_devel ] {
++if $(HAIKU_EXTERNAL_LIBWEBP_DIR) && ! [ IsPackageAvailable libwebp_devel ] {
++	# built elsewhere for the target (an extracted package), when the
++	# repositories have none for it
++	SetBuildFeatureAttribute libwebp : headers
++		: [ FDirName $(HAIKU_EXTERNAL_LIBWEBP_DIR) develop headers ] [ FDirName $(HAIKU_EXTERNAL_LIBWEBP_DIR) develop headers webp ] ;
++	SetBuildFeatureAttribute libwebp : library
++		: [ FDirName $(HAIKU_EXTERNAL_LIBWEBP_DIR) lib libwebp.so.7 ] ;
++	EnableBuildFeatures libwebp ;
++} else if [ IsPackageAvailable libwebp_devel ] {
+ 	if $(HAIKU_PACKAGING_ARCH) = x86 && $(TARGET_PACKAGING_ARCH) = x86_gcc2 {
+ 		ExtractBuildFeatureArchives libwebp :
+ 			file: base libwebp
+-- 
+2.39.5
+

@@ -117,8 +117,22 @@ index 0f2fce8265..585b900496 100644
  	ExtractBuildFeatureArchives jpeg :
  		file: base libjpeg_turbo
  			runtime: lib
+diff --git a/build/jam/images/HaikuImage b/build/jam/images/HaikuImage
+index 9c95fd5257..6dfcf938c4 100644
+--- a/build/jam/images/HaikuImage
++++ b/build/jam/images/HaikuImage
+@@ -39,7 +39,8 @@ if $(HAIKU_BUILD_TYPE) = test {
+ 	AddPackageFilesToHaikuImage system packages : haiku_unittests.hpkg ;
+ }
+ 
+-if $(HAIKU_BUILD_TYPE) = regular {
++if $(HAIKU_BUILD_TYPE) = regular && $(TARGET_ARCH) != arm {
++	# the Toshiba AC100 needs only the Ralink firmwares
+ 	if $(TARGET_ARCH) = x86_64 {
+ 		AddPackageFilesToHaikuImage system packages
+ 			: atheros10k_wifi_firmwares.hpkg : nameFromMetaInfo ;
 diff --git a/build/jam/images/definitions/minimum b/build/jam/images/definitions/minimum
-index c629a41d16..2fe92a7f3f 100644
+index c629a41d16..e74d14778e 100644
 --- a/build/jam/images/definitions/minimum
 +++ b/build/jam/images/definitions/minimum
 @@ -37,6 +37,7 @@ SYSTEM_BIN = [ FFilterByBuildFeatures
@@ -207,7 +221,18 @@ index c629a41d16..2fe92a7f3f 100644
  	mount_server
  	net_server
  	notification_server
-@@ -343,6 +366,14 @@ SYSTEM_ADD_ONS_DRIVERS_NET = [ FFilterByBuildFeatures
+@@ -291,7 +314,9 @@ SYSTEM_ADD_ONS_PRINT_TRANSPORT = ;
+ 
+ SYSTEM_ADD_ONS_SCREENSAVERS = ;
+ 
+-SYSTEM_ADD_ONS_DRIVERS_AUDIO = ;
++SYSTEM_ADD_ONS_DRIVERS_AUDIO = [ FFilterByBuildFeatures
++	usb_audio
++] ;
+ 
+ SYSTEM_ADD_ONS_DRIVERS_AUDIO_OLD = ;
+ 
+@@ -343,6 +368,14 @@ SYSTEM_ADD_ONS_DRIVERS_NET = [ FFilterByBuildFeatures
  	usb_davicom
  	usb_rndis
  	wb840
@@ -222,7 +247,7 @@ index c629a41d16..2fe92a7f3f 100644
  ] ;
  
  SYSTEM_ADD_ONS_DRIVERS_POWER = [ FFilterByBuildFeatures
-@@ -365,7 +396,7 @@ SYSTEM_ADD_ONS_BUS_MANAGERS = [ FFilterByBuildFeatures
+@@ -365,7 +398,7 @@ SYSTEM_ADD_ONS_BUS_MANAGERS = [ FFilterByBuildFeatures
  	agp_gart@x86,x86_64
  	ata
  	hyperv@x86,x86_64,arm64
@@ -231,7 +256,7 @@ index c629a41d16..2fe92a7f3f 100644
  	isa@x86,x86_64
  	mmc
  	scsi
-@@ -460,3 +491,181 @@ if $(HAIKU_IS_BOOTSTRAP) != 1 {
+@@ -460,3 +493,182 @@ if $(HAIKU_IS_BOOTSTRAP) != 1 {
  	AddFilesToHaikuImage system settings package-repositories
  		: $(thirdPartyRepositoryConfigs) ;
  }
@@ -368,6 +393,7 @@ index c629a41d16..2fe92a7f3f 100644
 +		hmulti_audio.media_addon
 +		mixer.media_addon
 +		tone_producer_demo.media_addon
++		usb_webcam.media_addon
 +		video_mixer.media_addon
 +		video_producer_demo.media_addon
 +		video_window_demo.media_addon
@@ -495,6 +521,35 @@ index 955dc2b0af..e22082d302 100644
  	vesa.accelerant@arm64
  		# hyperv_video uses it; x86 gets it from SYSTEM_ADD_ONS_ACCELERANTS
  	virtio_gpu.accelerant
+diff --git a/build/jam/repositories/Renku b/build/jam/repositories/Renku
+index ec6d0a8c8f..4dc1b548f7 100644
+--- a/build/jam/repositories/Renku
++++ b/build/jam/repositories/Renku
+@@ -26,9 +26,13 @@ if $(HAIKU_IS_BOOTSTRAP) != 1
+ 	packages += [ FFilterByBuildFeatures
+ 		haiku_extras
+ 		makefile_engine
+-		netfs
+ 		userland_fs
+ 		] ;
++	# netfs does not build for 32-bit ARM (its requests visit intptr_t
++	# members, a long there), and the Toshiba AC100 has no use for it
++	if $(TARGET_ARCH) != arm {
++		packages += netfs ;
++	}
+ 	if $(HAIKU_INCLUDE_SOURCES) = 1 {
+ 		packages += haiku_source ;
+ 	}
+@@ -38,7 +42,8 @@ if $(HAIKU_BUILD_TYPE) = test {
+ 	packages += haiku_unittests ;
+ }
+ 
+-if $(HAIKU_BUILD_TYPE) = regular {
++if $(HAIKU_BUILD_TYPE) = regular && $(TARGET_ARCH) != arm {
++	# the Toshiba AC100 needs only the Ralink firmwares
+ 	if $(TARGET_ARCH) = x86_64 {
+ 		packages += atheros10k_wifi_firmwares ;
+ 	}
 diff --git a/build/scripts/build_cross_tools_gcc4 b/build/scripts/build_cross_tools_gcc4
 index 81a33fe7c9..a8e0140d50 100755
 --- a/build/scripts/build_cross_tools_gcc4
@@ -7911,7 +7966,7 @@ index ca4877d760..779a7e31ff 100644
  
  			// private data to identify device
 diff --git a/src/add-ons/kernel/busses/usb/ehci.cpp b/src/add-ons/kernel/busses/usb/ehci.cpp
-index 720a6c9ff0..73eab6e491 100644
+index 74d569eb47..99aa4a2126 100644
 --- a/src/add-ons/kernel/busses/usb/ehci.cpp
 +++ b/src/add-ons/kernel/busses/usb/ehci.cpp
 @@ -11,10 +11,12 @@
@@ -9048,7 +9103,7 @@ index 720a6c9ff0..73eab6e491 100644
  }
  
  
-@@ -1305,9 +2093,34 @@ EHCI::SubmitIsochronous(Transfer *transfer)
+@@ -1310,9 +2098,34 @@ EHCI::SubmitIsochronous(Transfer *transfer)
  	const uint32 itdCount
  		= (uint32)((packetsNeeded + packetsPerItd - 1) / packetsPerItd);
  
@@ -9086,7 +9141,7 @@ index 720a6c9ff0..73eab6e491 100644
  		TRACE("failed to create isoRequest array!\n");
  		return B_NO_MEMORY;
  	}
-@@ -1354,7 +2167,8 @@ EHCI::SubmitIsochronous(Transfer *transfer)
+@@ -1359,7 +2172,8 @@ EHCI::SubmitIsochronous(Transfer *transfer)
  				& (EHCI_FRAMELIST_ENTRIES_COUNT - 1);
  			uint32 margin = (firstFree - now)
  				& (EHCI_FRAMELIST_ENTRIES_COUNT - 1);
@@ -9096,7 +9151,7 @@ index 720a6c9ff0..73eab6e491 100644
  				anchor = -1;
  		}
  
-@@ -1365,8 +2179,18 @@ EHCI::SubmitIsochronous(Transfer *transfer)
+@@ -1370,8 +2184,18 @@ EHCI::SubmitIsochronous(Transfer *transfer)
  		// driver does not know which host controller is running.
  		if (fFirstIsochronousTransfer != NULL && anchor != -1)
  			currentFrame = anchor;
@@ -9116,7 +9171,7 @@ index 720a6c9ff0..73eab6e491 100644
  	} else {
  		// Find out if the frame number specified has enough bandwidth,
  		// otherwise find the first next available frame with enough bandwidth
-@@ -1387,6 +2211,7 @@ EHCI::SubmitIsochronous(Transfer *transfer)
+@@ -1392,6 +2216,7 @@ EHCI::SubmitIsochronous(Transfer *transfer)
  	if (fStack->AllocateChunk(&bufferLog, &bufferPhy, dataLength) != B_OK) {
  		TRACE_ERROR("unable to allocate itd buffer\n");
  		delete[] isoRequest;
@@ -9124,7 +9179,7 @@ index 720a6c9ff0..73eab6e491 100644
  		return B_NO_MEMORY;
  	}
  
-@@ -1410,6 +2235,7 @@ EHCI::SubmitIsochronous(Transfer *transfer)
+@@ -1415,6 +2240,7 @@ EHCI::SubmitIsochronous(Transfer *transfer)
  				"out data\n");
  			fStack->FreeChunk(bufferLog, bufferPhy, dataLength);
  			delete[] isoRequest;
@@ -9132,7 +9187,7 @@ index 720a6c9ff0..73eab6e491 100644
  			return accessStatus;
  		}
  
-@@ -1427,12 +2253,76 @@ EHCI::SubmitIsochronous(Transfer *transfer)
+@@ -1432,12 +2258,76 @@ EHCI::SubmitIsochronous(Transfer *transfer)
  				TRACE_ERROR("failed to copy isochronous out data\n");
  				fStack->FreeChunk(bufferLog, bufferPhy, dataLength);
  				delete[] isoRequest;
@@ -9209,7 +9264,7 @@ index 720a6c9ff0..73eab6e491 100644
  	phys_addr_t currentPhy = bufferPhy;
  	// Place one packet per SERVICE INTERVAL rather than one per microframe. An
  	// iTD spans 8 microframes, so an endpoint with bInterval 4 (2^3 = 8
-@@ -1513,6 +2403,7 @@ EHCI::SubmitIsochronous(Transfer *transfer)
+@@ -1517,6 +2407,7 @@ EHCI::SubmitIsochronous(Transfer *transfer)
  	TRACE("isochronous filled itds count %d\n", itdIndex);
  
  	// Add transfer to the list
@@ -9217,7 +9272,7 @@ index 720a6c9ff0..73eab6e491 100644
  	result = AddPendingIsochronousTransfer(transfer, isoRequest,
  		itdIndex - 1, directionIn, bufferPhy, bufferLog,
  		transfer->DataLength());
-@@ -1536,9 +2427,12 @@ EHCI::SubmitIsochronous(Transfer *transfer)
+@@ -1540,9 +2431,12 @@ EHCI::SubmitIsochronous(Transfer *transfer)
  	// 20 ms of audio delivered every 21 ms, i.e. 44.1 kHz played at 42 kHz.
  	SetIsoAnchor(pipe, currentFrame);
  
@@ -9233,7 +9288,7 @@ index 720a6c9ff0..73eab6e491 100644
  
  	return B_OK;
  }
-@@ -1549,13 +2443,25 @@ EHCI::FindIsochronousTransfer(ehci_itd *itd)
+@@ -1553,13 +2447,25 @@ EHCI::FindIsochronousTransfer(ehci_itd *itd)
  {
  	// Simply check every last descriptor of the isochronous transfer list
  	isochronous_transfer_data *transfer = fFirstIsochronousTransfer;
@@ -9266,7 +9321,7 @@ index 720a6c9ff0..73eab6e491 100644
  	}
  	return transfer;
  }
-@@ -1598,7 +2504,17 @@ EHCI::GetPortStatus(uint8 index, usb_port_status *status)
+@@ -1602,7 +2508,17 @@ EHCI::GetPortStatus(uint8 index, usb_port_status *status)
  		status->status |= PORT_STATUS_CONNECTION;
  	if (portStatus & EHCI_PORTSC_ENABLE)
  		status->status |= PORT_STATUS_ENABLE;
@@ -9285,7 +9340,7 @@ index 720a6c9ff0..73eab6e491 100644
  		status->status |= PORT_STATUS_HIGH_SPEED;
  	if (portStatus & EHCI_PORTSC_OCACTIVE)
  		status->status |= PORT_STATUS_OVER_CURRENT;
-@@ -1608,7 +2524,7 @@ EHCI::GetPortStatus(uint8 index, usb_port_status *status)
+@@ -1612,7 +2528,7 @@ EHCI::GetPortStatus(uint8 index, usb_port_status *status)
  		status->status |= PORT_STATUS_POWER;
  	if (portStatus & EHCI_PORTSC_SUSPEND)
  		status->status |= PORT_STATUS_SUSPEND;
@@ -9294,7 +9349,7 @@ index 720a6c9ff0..73eab6e491 100644
  		status->status |= PORT_STATUS_LOW_SPEED;
  
  	// build the change
-@@ -1704,7 +2620,7 @@ EHCI::ResetPort(uint8 index)
+@@ -1708,7 +2624,7 @@ EHCI::ResetPort(uint8 index)
  	uint32 portRegister = EHCI_PORTSC + index * sizeof(uint32);
  	uint32 portStatus = ReadOpReg(portRegister) & EHCI_PORTSC_DATAMASK;
  
@@ -9303,7 +9358,7 @@ index 720a6c9ff0..73eab6e491 100644
  		TRACE_ALWAYS("lowspeed device connected, giving up port ownership\n");
  		// there is a lowspeed device connected.
  		// we give the ownership to a companion controller.
-@@ -1734,7 +2650,7 @@ EHCI::ResetPort(uint8 index)
+@@ -1738,7 +2654,7 @@ EHCI::ResetPort(uint8 index)
  		return B_ERROR;
  	}
  
@@ -9312,7 +9367,7 @@ index 720a6c9ff0..73eab6e491 100644
  		TRACE_ALWAYS("fullspeed device connected, giving up port ownership\n");
  		// the port was not enabled, this means that no high speed device is
  		// attached to this port. we give up ownership to a companion controler
-@@ -1781,6 +2697,18 @@ EHCI::ControllerReset()
+@@ -1785,6 +2701,18 @@ EHCI::ControllerReset()
  			return B_ERROR;
  	}
  
@@ -9331,7 +9386,7 @@ index 720a6c9ff0..73eab6e491 100644
  	return B_OK;
  }
  
-@@ -1806,6 +2734,7 @@ EHCI::Interrupt()
+@@ -1810,6 +2738,7 @@ EHCI::Interrupt()
  
  	// check if any interrupt was generated
  	uint32 status = ReadOpReg(EHCI_USBSTS) & EHCI_USBSTS_INTMASK;
@@ -9339,7 +9394,7 @@ index 720a6c9ff0..73eab6e491 100644
  	if ((status & fEnabledInterrupts) == 0) {
  		if (status != 0) {
  			TRACE("discarding not enabled interrupts 0x%08" B_PRIx32 "\n",
-@@ -1853,8 +2782,14 @@ EHCI::Interrupt()
+@@ -1857,8 +2786,14 @@ EHCI::Interrupt()
  
  	if (asyncAdvance)
  		release_sem_etc(fAsyncAdvanceSem, 1, B_DO_NOT_RESCHEDULE);
@@ -9355,7 +9410,7 @@ index 720a6c9ff0..73eab6e491 100644
  
  	return result;
  }
-@@ -1929,9 +2864,9 @@ EHCI::AddPendingTransfer(Transfer *transfer, ehci_qh *queueHead,
+@@ -1933,9 +2868,9 @@ EHCI::AddPendingTransfer(Transfer *transfer, ehci_qh *queueHead,
  status_t
  EHCI::AddPendingIsochronousTransfer(Transfer *transfer, ehci_itd **isoRequest,
  	uint32 lastIndex, bool directionIn, addr_t bufferPhy, void* bufferLog,
@@ -9367,7 +9422,7 @@ index 720a6c9ff0..73eab6e491 100644
  		return B_BAD_VALUE;
  
  	isochronous_transfer_data *data
-@@ -1941,6 +2876,7 @@ EHCI::AddPendingIsochronousTransfer(Transfer *transfer, ehci_itd **isoRequest,
+@@ -1945,6 +2880,7 @@ EHCI::AddPendingIsochronousTransfer(Transfer *transfer, ehci_itd **isoRequest,
  
  	data->transfer = transfer;
  	data->descriptors = isoRequest;
@@ -9375,7 +9430,7 @@ index 720a6c9ff0..73eab6e491 100644
  	data->last_to_process = lastIndex;
  	data->incoming = directionIn;
  	data->is_active = true;
-@@ -2058,16 +2994,7 @@ EHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
+@@ -2062,16 +2998,7 @@ EHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
  			// schedule. Retiring a descriptor clears its prev, so a non-NULL
  			// prev means it is still chained to the frame it recorded at
  			// submit time.
@@ -9393,7 +9448,7 @@ index 720a6c9ff0..73eab6e491 100644
  
  			if (previous != NULL)
  				previous->link = next;
-@@ -2111,10 +3038,7 @@ EHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
+@@ -2115,10 +3042,7 @@ EHCI::CancelQueuedIsochronousTransfers(Pipe *pipe, bool force)
  		if (!force)
  			transfer->transfer->Finished(B_CANCELED, 0);
  
@@ -9405,7 +9460,7 @@ index 720a6c9ff0..73eab6e491 100644
  		delete transfer->transfer;
  		fStack->FreeChunk(transfer->buffer_log,
  			(phys_addr_t)transfer->buffer_phy, transfer->buffer_size);
-@@ -2441,25 +3365,51 @@ EHCI::FinishIsochronousThread(void *data)
+@@ -2445,25 +3369,51 @@ EHCI::FinishIsochronousThread(void *data)
  void
  EHCI::FinishIsochronousTransfers()
  {
@@ -9467,7 +9522,7 @@ index 720a6c9ff0..73eab6e491 100644
  			// wait 1ms in order to be sure to be one position behind
  			// the controller
  			while (currentFrame == (((ReadOpReg(EHCI_FRINDEX) / 8)
-@@ -2557,16 +3507,61 @@ EHCI::FinishIsochronousTransfers()
+@@ -2561,16 +3511,61 @@ EHCI::FinishIsochronousTransfers()
  					}
  
  					itd = itd->prev;
@@ -9533,7 +9588,7 @@ index 720a6c9ff0..73eab6e491 100644
  			// earlier descriptors of a finished transfer still chained in
  			// frames this pass never walked. Freeing one of those below would
  			// return its memory to the pool while fItdEntries[frame], or a
-@@ -2575,19 +3570,8 @@ EHCI::FinishIsochronousTransfers()
+@@ -2579,19 +3574,8 @@ EHCI::FinishIsochronousTransfers()
  			// UnlinkITDescriptors() walks a garbage prev. Detach them here,
  			// while the lock is still held. A non-NULL prev means the
  			// descriptor is still chained, because retiring one clears it.
@@ -9555,7 +9610,7 @@ index 720a6c9ff0..73eab6e491 100644
  
  			UnlockIsochronous();
  
-@@ -2602,12 +3586,9 @@ EHCI::FinishIsochronousTransfers()
+@@ -2606,12 +3590,9 @@ EHCI::FinishIsochronousTransfers()
  				transfer->transfer->Finished(finishedStatus[f],
  					finishedLength[f]);
  
@@ -9569,7 +9624,7 @@ index 720a6c9ff0..73eab6e491 100644
  				delete transfer->transfer;
  				fStack->FreeChunk(transfer->buffer_log,
  					(phys_addr_t)transfer->buffer_phy,
-@@ -2621,6 +3602,7 @@ EHCI::FinishIsochronousTransfers()
+@@ -2625,6 +3606,7 @@ EHCI::FinishIsochronousTransfers()
  			fFrameBandwidth[currentFrame] = MAX_AVAILABLE_BANDWIDTH;
  			currentFrame = (currentFrame + 1) % EHCI_VFRAMELIST_ENTRIES_COUNT;
  		}
@@ -9577,7 +9632,7 @@ index 720a6c9ff0..73eab6e491 100644
  	}
  }
  
-@@ -2682,7 +3664,12 @@ EHCI::InitQueueHead(ehci_qh *queueHead, Pipe *pipe)
+@@ -2686,7 +3668,12 @@ EHCI::InitQueueHead(ehci_qh *queueHead, Pipe *pipe)
  			return B_ERROR;
  	}
  
@@ -9591,7 +9646,7 @@ index 720a6c9ff0..73eab6e491 100644
  		| (pipe->MaxPacketSize() << EHCI_QH_CHARS_MPL_SHIFT)
  		| (pipe->EndpointAddress() << EHCI_QH_CHARS_EPT_SHIFT)
  		| (pipe->DeviceAddress() << EHCI_QH_CHARS_DEV_SHIFT)
-@@ -2693,8 +3680,16 @@ EHCI::InitQueueHead(ehci_qh *queueHead, Pipe *pipe)
+@@ -2697,8 +3684,16 @@ EHCI::InitQueueHead(ehci_qh *queueHead, Pipe *pipe)
  		if ((pipe->Type() & USB_OBJECT_CONTROL_PIPE) != 0)
  			queueHead->endpoint_chars |= EHCI_QH_CHARS_CONTROL;
  
@@ -9610,7 +9665,7 @@ index 720a6c9ff0..73eab6e491 100644
  	}
  
  	return B_OK;
-@@ -3236,6 +4231,10 @@ EHCI::LinkITDescriptors(ehci_itd *itd, ehci_itd **_last)
+@@ -3240,6 +4235,10 @@ EHCI::LinkITDescriptors(ehci_itd *itd, ehci_itd **_last)
  	itd->next = NULL;
  	itd->prev = last;
  	last->next = itd;
@@ -9621,7 +9676,7 @@ index 720a6c9ff0..73eab6e491 100644
  	last->next_phy = itd->this_phy;
  	*_last = itd;
  }
-@@ -3249,6 +4248,8 @@ EHCI::LinkSITDescriptors(ehci_sitd *sitd, ehci_sitd **_last)
+@@ -3253,6 +4252,8 @@ EHCI::LinkSITDescriptors(ehci_sitd *sitd, ehci_sitd **_last)
  	sitd->next = NULL;
  	sitd->prev = last;
  	last->next = sitd;
@@ -9630,7 +9685,7 @@ index 720a6c9ff0..73eab6e491 100644
  	last->next_phy = sitd->this_phy;
  	*_last = sitd;
  }
-@@ -3469,6 +4470,258 @@ EHCI::ClearIsoAnchor(Pipe *pipe)
+@@ -3473,6 +4474,258 @@ EHCI::ClearIsoAnchor(Pipe *pipe)
  }
  
  
@@ -9889,7 +9944,7 @@ index 720a6c9ff0..73eab6e491 100644
  size_t
  EHCI::WriteIsochronousDescriptorChain(isochronous_transfer_data *transfer)
  {
-@@ -3522,6 +4775,68 @@ EHCI::WriteIsochronousDescriptorChain(isochronous_transfer_data *transfer)
+@@ -3526,6 +4779,68 @@ EHCI::WriteIsochronousDescriptorChain(isochronous_transfer_data *transfer)
  }
  
  
@@ -9958,7 +10013,7 @@ index 720a6c9ff0..73eab6e491 100644
  size_t
  EHCI::ReadIsochronousDescriptorChain(isochronous_transfer_data *transfer)
  {
-@@ -3549,7 +4864,10 @@ EHCI::ReadIsochronousDescriptorChain(isochronous_transfer_data *transfer)
+@@ -3553,7 +4868,10 @@ EHCI::ReadIsochronousDescriptorChain(isochronous_transfer_data *transfer)
  			&& packet < isochronousData->packet_count; j += slotStride) {
  
  			size_t bufferSize = EHCI_ITD_TLENGTH_GET(itd->token[j]);
@@ -9970,7 +10025,7 @@ index 720a6c9ff0..73eab6e491 100644
  				bufferSize = 0;
  			isochronousData->packet_descriptors[packet].actual_length
  				= bufferSize;
-@@ -3635,6 +4953,10 @@ EHCI::UnlockIsochronous()
+@@ -3639,6 +4957,10 @@ EHCI::UnlockIsochronous()
  inline void
  EHCI::WriteOpReg(uint32 reg, uint32 value)
  {
@@ -19887,6 +19942,21 @@ index 0000000000..62f853ca56
 +{
 +	return &sDeviceHooks;
 +}
+diff --git a/src/add-ons/kernel/drivers/network/wlan/ralinkwifi/dev/usb/wlan/if_run.c b/src/add-ons/kernel/drivers/network/wlan/ralinkwifi/dev/usb/wlan/if_run.c
+index c593c86a05..ec7e00a531 100644
+--- a/src/add-ons/kernel/drivers/network/wlan/ralinkwifi/dev/usb/wlan/if_run.c
++++ b/src/add-ons/kernel/drivers/network/wlan/ralinkwifi/dev/usb/wlan/if_run.c
+@@ -279,6 +279,10 @@ static const STRUCT_USB_HOST_ID run_devs[] = {
+     RUN_DEV(MSI,		RT3070_9),
+     RUN_DEV(MSI,		RT3070_10),
+     RUN_DEV(MSI,		RT3070_11),
++    RUN_DEV(MSI,		RT3070_12),
++    RUN_DEV(MSI,		RT3070_13),
++    RUN_DEV(MSI,		RT3070_14),
++    RUN_DEV(MSI,		RT3070_15),
+     RUN_DEV(NETGEAR,		WNDA4100),
+     RUN_DEV(OVISLINK,		RT3072),
+     RUN_DEV(PARA,		RT3070),
 diff --git a/src/add-ons/kernel/drivers/power/Jamfile b/src/add-ons/kernel/drivers/power/Jamfile
 index 6fb0eceffc..c2a3c72f22 100644
 --- a/src/add-ons/kernel/drivers/power/Jamfile
@@ -28262,11 +28332,120 @@ index 0000000000..27a07870d6
 +	HDMIAddOn.cpp
 +	: be media [ TargetLibsupc++ ]
 +;
+diff --git a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp
+index a71aa0b189..a26ba629b0 100644
+--- a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp
++++ b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.cpp
+@@ -493,6 +493,13 @@ MultiAudioAddOn::InstantiateNodeFor(const flavor_info* info, BMessage* config,
+ 	MultiAudioSlot* slot = (MultiAudioSlot*)fDevices.ItemAt(info->internal_id);
+ 	MultiAudioDevice* device = slot != NULL && slot->present
+ 		? slot->device : NULL;
++	bool pluggedIn = false;
++	if (device != NULL) {
++		// Only the first node made for a device that was just plugged in
++		// takes the sound over; a node made again later does not.
++		pluggedIn = slot->pluggedIn;
++		slot->pluggedIn = false;
++	}
+ 	fLock.Unlock();
+ 		// The node constructor is heavy and may call back into us; the device
+ 		// itself outlives the slot's presence, so it stays safe to use here.
+@@ -513,8 +520,11 @@ MultiAudioAddOn::InstantiateNodeFor(const flavor_info* info, BMessage* config,
+ 		device->Description().friendly_name, device, info->internal_id, config);
+ 	if (node == NULL)
+ 		*_error = B_NO_MEMORY;
+-	else
++	else {
+ 		*_error = node->InitCheck();
++		if (pluggedIn)
++			node->SetPluggedIn();
++	}
+ 
+ 	return node;
+ }
+@@ -579,7 +589,7 @@ MultiAudioAddOn::DevicesChanged(const BList& paths, const char* rootPath)
+ 		if ((size_t)path->Length() > rootLength)
+ 			name += rootLength;
+ 
+-		if (_AddDevice(name, path->String())) {
++		if (_AddDevice(name, path->String(), true)) {
+ 			PRINT(("MultiAudioAddOn: added device %s\n", path->String()));
+ 			changed = true;
+ 		}
+@@ -635,7 +645,8 @@ MultiAudioAddOn::_SlotForPath(const char* path) const
+ 
+ //!	Caller must hold fLock (or be the constructor, before the watcher exists).
+ bool
+-MultiAudioAddOn::_AddDevice(const char* name, const char* path)
++MultiAudioAddOn::_AddDevice(const char* name, const char* path,
++	bool pluggedIn)
+ {
+ 	MultiAudioDevice* device = new (std::nothrow) MultiAudioDevice(name, path);
+ 	if (device == NULL)
+@@ -655,6 +666,7 @@ MultiAudioAddOn::_AddDevice(const char* name, const char* path)
+ 	slot->device = device;
+ 	slot->path = path;
+ 	slot->present = true;
++	slot->pluggedIn = pluggedIn;
+ 
+ 	if (!fDevices.AddItem(slot)) {
+ 		delete device;
+@@ -692,7 +704,7 @@ MultiAudioAddOn::_RecursiveScan(const char* rootPath, BEntry* rootEntry, uint32
+ 			if (entry.GetPath(&path) != B_OK)
+ 				continue;
+ 
+-			_AddDevice(path.Path() + strlen(rootPath), path.Path());
++			_AddDevice(path.Path() + strlen(rootPath), path.Path(), false);
+ 		}
+ 	}
+ 
+diff --git a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h
+index b5aecc27e6..4ad5686469 100644
+--- a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h
++++ b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioAddOn.h
+@@ -36,6 +36,9 @@ struct MultiAudioSlot {
+ 	MultiAudioDevice*	device;
+ 	BString				path;
+ 	bool				present;
++	bool				pluggedIn;
++		// found by the watcher rather than at start: the node made for it
++		// asks the media server to play through it (see InstantiateNodeFor())
+ };
+ 
+ 
+@@ -118,7 +121,8 @@ private:
+ 			status_t	_RecursiveScan(const char* path, BEntry* rootEntry = NULL,
+ 							uint32 depth = 0);
+ 			MultiAudioSlot*	_SlotForPath(const char* path) const;
+-			bool		_AddDevice(const char* name, const char* path);
++			bool		_AddDevice(const char* name, const char* path,
++							bool pluggedIn);
+ 			void		_SaveSettings();
+ 			void		_LoadSettings();
+ 
 diff --git a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.cpp b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.cpp
-index 33484ec73a..89bb61c648 100644
+index 33484ec73a..96bf56f444 100644
 --- a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.cpp
 +++ b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.cpp
-@@ -1967,8 +1967,11 @@ MultiAudioNode::MakeParameterWeb()
+@@ -373,6 +373,7 @@ MultiAudioNode::MultiAudioNode(BMediaAddOn* addon, const char* name,
+ 	fQuitThread(0),
+ 	fThread(-1),
+ 	fDeviceGone(0),
++	fPluggedIn(false),
+ 	fQuitPresence(0),
+ 	fPresenceThread(-1),
+ 	fDevice(device),
+@@ -731,6 +732,9 @@ MultiAudioNode::NodeRegistered()
+ 
+ 	SetPriority(B_REAL_TIME_PRIORITY);
+ 	Run();
++
++	if (fPluggedIn)
++		_ReportDevicePresence(true);
+ }
+ 
+ 
+@@ -1967,8 +1971,11 @@ MultiAudioNode::MakeParameterWeb()
  			B_TRANSLATE("Input & Output"), PARAMETER_ID_INPUT_FREQUENCY,
  			description.input_rates);
  	} else {
@@ -28280,6 +28459,736 @@ index 33484ec73a..89bb61c648 100644
  		_CreateFrequencyParameter(formatGroup, B_TRANSLATE("Output"),
  			PARAMETER_ID_OUTPUT_FREQUENCY, description.output_rates);
  	}
+@@ -3251,6 +3258,11 @@ MultiAudioNode::_ReportDevicePresence(bool present)
+ 	BMessage info;
+ 	info.AddBool("device_present", present);
+ 	info.AddString("device_path", fDevice->Path());
++	// Headphones that are plugged in, for the first time or again, are
++	// where the user wants to hear the sound: the media server makes the
++	// device the default output, as if it had been chosen.
++	if (present && fDevice->Description().output_channel_count > 0)
++		info.AddBool("plugged_in", true);
+ 	ReportError(B_NODE_IN_DISTRESS, &info);
+ }
+ 
+diff --git a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.h b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.h
+index 0f1bd4674a..d6e8440838 100644
+--- a/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.h
++++ b/src/add-ons/media/media-add-ons/multi_audio/MultiAudioNode.h
+@@ -58,6 +58,10 @@ public:
+ 
+ 			status_t			GetConfigurationFor(BMessage* message);
+ 
++			// The device was plugged in while the system ran: once
++			// registered, the node asks to play the system's sound.
++			void				SetPluggedIn() { fPluggedIn = true; }
++
+ 	// BMediaNode methods
+ 	virtual	BMediaAddOn*		AddOn(int32* internalID) const;
+ 	virtual	status_t			HandleMessage(int32 message, const void* data,
+@@ -361,6 +365,7 @@ private:
+ 			// _ReportDevicePresence()); the output thread or, while that is
+ 			// stopped, the presence thread watches for it to come back.
+ 			int32				fDeviceGone;
++			bool				fPluggedIn;
+ 			int32				fQuitPresence;
+ 			thread_id			fPresenceThread;
+ 			MultiAudioDevice*	fDevice;
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/CamDeframer.cpp b/src/add-ons/media/media-add-ons/usb_webcam/CamDeframer.cpp
+index 01ab6ad25f..692859de11 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/CamDeframer.cpp
++++ b/src/add-ons/media/media-add-ons/usb_webcam/CamDeframer.cpp
+@@ -134,6 +134,12 @@ CamDeframer::GetFrame(CamFrame **frame, bigtime_t *stamp)
+ }
+ 
+ 
++void
++CamDeframer::PacketsLost()
++{
++}
++
++
+ status_t
+ CamDeframer::DropFrame()
+ {
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/CamDeframer.h b/src/add-ons/media/media-add-ons/usb_webcam/CamDeframer.h
+index 961c1b90d4..8918784e69 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/CamDeframer.h
++++ b/src/add-ons/media/media-add-ons/usb_webcam/CamDeframer.h
+@@ -48,6 +48,8 @@ virtual ssize_t		WriteAt(off_t pos, const void *buffer, size_t size);
+ virtual status_t	WaitFrame(bigtime_t timeout);
+ virtual status_t	GetFrame(CamFrame **frame, bigtime_t *stamp); // caller deletes
+ virtual status_t	DropFrame();
++					// packets of the frame being written were lost
++virtual void		PacketsLost();
+ 
+ status_t	RegisterSOFTags(const uint8 **tags, int count, size_t len, size_t skip);
+ status_t	RegisterEOFTags(const uint8 **tags, int count, size_t len, size_t skip);
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp
+index 0e067c49cd..81cd216ba5 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp
++++ b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.cpp
+@@ -12,12 +12,25 @@
+ 
+ #include <OS.h>
+ #include <Autolock.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include <AutoDeleter.h>
+ 
+ //#define DEBUG_WRITE_DUMP
+ //#define DEBUG_DISCARD_DATA
+ //#define DEBUG_READ_DUMP
+ //#define DEBUG_DISCARD_INPUT
+ 
++// The isochronous stream: 4 transfers of 32 packets queued, 4 ms each at
++// high speed, and a megabyte held for the reader, over 40 ms of the fastest
++// high speed endpoint (3 x 1024 bytes per microframe).
++static const uint32 kIsochronousPackets = 32;
++static const uint32 kIsochronousTransfers = 4;
++static const size_t kIsochronousStreamBuffer = 1024 * 1024;
++static const size_t kIsochronousReadBuffer = 64 * 1024;
++static const bigtime_t kIsochronousReadTimeout = 100000;
++
+ #undef B_WEBCAM_DECLARE_SENSOR
+ #define B_WEBCAM_DECLARE_SENSOR(sensorclass,sensorname) \
+ extern "C" CamSensor *Instantiate##sensorclass(CamDevice *cam);
+@@ -564,55 +577,59 @@ CamDevice::DataPumpThread()
+ 	}
+ #ifdef SUPPORT_ISO
+ 	else if (SupportsIsochronous()) {
+-		int numPacketDescriptors = 16;
+-		usb_iso_packet_descriptor packetDescriptors[numPacketDescriptors];
+-		
+-		// Initialize packetDescriptor request lengths
+-		for (int i = 0; i<numPacketDescriptors; i++)
+-			packetDescriptors[i].request_length = 256;	
++		// A stream keeps transfers queued on the endpoint, so nothing the
++		// camera sends between two reads is lost: one IsochronousTransfer()
++		// at a time let the controller find no transfer to fill, and xHCI
++		// reports such an overrun as a failure of the next transfer.
++		uint8* buffer = (uint8*)malloc(kIsochronousReadBuffer);
++		if (buffer == NULL)
++			return B_NO_MEMORY;
++		MemoryDeleter bufferDeleter(buffer);
++
++		{
++			BAutolock lock(fLocker);
++			if (!lock.IsLocked() || fIsoIn == NULL)
++				return B_ERROR;
++			status_t status = fIsoIn->StartIsochronousStream(
++				_IsochronousPayloadSize(fIsoIn), kIsochronousPackets,
++				kIsochronousTransfers, kIsochronousStreamBuffer);
++			if (status != B_OK) {
++				PRINT((CH ": IsoIn stream: %s" CT, strerror(status)));
++				return status;
++			}
++		}
+ 
+ 		while (fTransferEnabled) {
+ 			ssize_t len = -1;
+-			BAutolock lock(fLocker);
+-			if (!lock.IsLocked())
+-				break;
+-			if (!fIsoIn)
+-				break;
++			{
++				BAutolock lock(fLocker);
++				if (!lock.IsLocked())
++					break;
++				if (!fIsoIn)
++					break;
+ #ifndef DEBUG_DISCARD_INPUT
+-			len = fIsoIn->IsochronousTransfer(fBuffer, fBufferLen, packetDescriptors,
+-				numPacketDescriptors);
+-#endif
+-
+-			//PRINT((CH ": got %d bytes" CT, len));
+-#ifdef DEBUG_WRITE_DUMP
+-			write(fDumpFD, fBuffer, len);
+-#endif
+-#ifdef DEBUG_READ_DUMP
+-			if ((len = read(fDumpFD, fBuffer, fBufferLen)) < fBufferLen)
+-				lseek(fDumpFD, 0LL, SEEK_SET);
++				len = fIsoIn->ReadIsochronousStream(buffer,
++					kIsochronousReadBuffer, kIsochronousReadTimeout);
+ #endif
++			}
+ 
+-			if (len <= 0) {
+-				PRINT((CH ": IsoIn: %s" CT, strerror(len)));
++			if (len == B_TIMED_OUT)
+ 				continue;
++			if (len < 0) {
++				// the stream has ended, for example because the camera
++				// was unplugged
++				PRINT((CH ": IsoIn: %s" CT, strerror(len)));
++				break;
+ 			}
+ 
+ #ifndef DEBUG_DISCARD_DATA
+-			if (fDataInput) {
+-				int fBufferIndex = 0;
+-				for (int i = 0; i < numPacketDescriptors; i++) {
+-					int actual_length = ((usb_iso_packet_descriptor)
+-						packetDescriptors[i]).actual_length;
+-					if (actual_length > 0) {
+-						fDataInput->Write(&fBuffer[fBufferIndex],
+-							actual_length);
+-					}
+-					fBufferIndex += actual_length;
+-				}				
+-			}
++			_WriteStreamPackets(buffer, len);
+ #endif
+-			//snooze(2000);
+ 		}
++
++		BAutolock lock(fLocker);
++		if (lock.IsLocked() && fIsoIn != NULL)
++			fIsoIn->StopIsochronousStream();
+ 	}
+ #endif
+ 	else {
+@@ -631,6 +648,48 @@ CamDevice::_DataPumpThread(void *_this)
+ }
+ 
+ 
++/*!	What an isochronous endpoint moves in one service interval: a high
++	speed endpoint can move up to two more packets per microframe (bits 11
++	and 12 of wMaxPacketSize).
++*/
++/*static*/ size_t
++CamDevice::_IsochronousPayloadSize(const BUSBEndpoint* endpoint)
++{
++	uint16 maxPacketSize = endpoint->MaxPacketSize();
++	return (maxPacketSize & 0x7ff) * (((maxPacketSize >> 11) & 0x3) + 1);
++}
++
++
++/*!	Hands the packets read from the isochronous stream to the data input
++	one by one: each one starts with its own payload header. When packets
++	were lost, or one came with an error, the frame being assembled is
++	incomplete.
++*/
++void
++CamDevice::_WriteStreamPackets(const uint8* data, size_t length)
++{
++	size_t offset = 0;
++	while (offset + sizeof(usb_stream_packet_header) <= length) {
++		usb_stream_packet_header header;
++		memcpy(&header, data + offset, sizeof(header));
++		offset += sizeof(header);
++		if (header.length > length - offset)
++			break;
++
++		if ((header.flags & (B_USB_STREAM_PACKET_GAP
++				| B_USB_STREAM_PACKET_ERROR)) != 0 && fDeframer != NULL) {
++			fDeframer->PacketsLost();
++		}
++		if ((header.flags & B_USB_STREAM_PACKET_ERROR) == 0
++			&& fDataInput != NULL) {
++			fDataInput->Write(data + offset, header.length);
++		}
++
++		offset += header.length;
++	}
++}
++
++
+ void
+ CamDevice::DumpRegs()
+ {
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h
+index f4847ef8ea..a919e0e1e0 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h
++++ b/src/add-ons/media/media-add-ons/usb_webcam/CamDevice.h
+@@ -126,6 +126,11 @@ class CamDevice {
+ 									uint16 index, uint16 length, void* data);
+ 	virtual status_t	ProbeSensor();
+ 	CamSensor			*CreateSensor(const char *name);
++
++	static size_t		_IsochronousPayloadSize(
++							const BUSBEndpoint* endpoint);
++			void		_WriteStreamPackets(const uint8* data,
++							size_t length);
+ 		status_t		fInitStatus;
+ 		flavor_info		fFlavorInfo;
+ 		media_format	fMediaFormat;
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/Jamfile b/src/add-ons/media/media-add-ons/usb_webcam/Jamfile
+index 4be0934ed6..d369b3b20e 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/Jamfile
++++ b/src/add-ons/media/media-add-ons/usb_webcam/Jamfile
+@@ -1,6 +1,6 @@
+ SubDir HAIKU_TOP src add-ons media media-add-ons usb_webcam ;
+ 
+-UsePrivateHeaders drivers ;
++UsePrivateHeaders drivers shared ;
+ 
+ usbKitLibraryName = libdevice.so ;
+ 
+@@ -28,7 +28,7 @@ addonSources =
+ 	QuickCamDevice.cpp
+ 	SonixCamDevice.cpp
+ 	NW80xCamDevice.cpp
+-#	UVCCamDevice.cpp UVCDeframer.cpp
++	UVCCamDevice.cpp UVCDeframer.cpp
+ ;
+ 
+ ## colorspace transforms sources
+@@ -101,7 +101,7 @@ for architectureObject in [ MultiArchSubDirSetup ] {
+ 			CamRoster.cpp
+ 			CamSensor.cpp
+ 			CamStreamingDeframer.cpp
+-			: be media $(usbKitLibraryName) [ TargetLibsupc++ ]
++			: be media translation $(usbKitLibraryName) [ TargetLibsupc++ ]
+ 		;
+ 	}
+ }
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
+index 2cdfa86e55..1ec228bdf6 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
++++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.cpp
+@@ -11,7 +11,10 @@
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <ByteOrder.h>
+ #include <ParameterWeb.h>
++#include <TranslatorFormats.h>
++#include <TranslatorRoster.h>
+ #include <media/Buffer.h>
+ 
+ 
+@@ -70,7 +73,14 @@ UVCCamDevice::UVCCamDevice(CamDeviceAddon& _addon, BUSBDevice* _device)
+ 	fHeaderDescriptor(NULL),
+ 	fInterruptIn(NULL),
+ 	fUncompressedFormatIndex(1),
+-	fUncompressedFrameIndex(1)
++	fMJPEGFormatIndex(0),
++	fFormatIndex(1),
++	fFrameIndex(1),
++	fFrameInterval(333333),
++	fCompressed(false),
++	fJPEGTranslatorChecked(false),
++	fHasJPEGTranslator(false),
++	fJPEGTranslator(0)
+ {
+ 	fDeframer = new UVCDeframer(this);
+ 	SetDataInput(fDeframer);
+@@ -558,8 +568,24 @@ UVCCamDevice::StartTransfer()
+ status_t
+ UVCCamDevice::StopTransfer()
+ {
++	// The data pump stops its stream on the streaming endpoint, which
++	// selecting another alternate setting replaces.
++	status_t status = CamDevice::StopTransfer();
+ 	_SelectIdleAlternate();
+-	return CamDevice::StopTransfer();
++	return status;
++}
++
++
++static const usb_video_frame_descriptor*
++find_frame(const BList& frames, uint32 width, uint32 height)
++{
++	for (int32 i = 0; i < frames.CountItems(); i++) {
++		const usb_video_frame_descriptor* descriptor
++			= (const usb_video_frame_descriptor*)frames.ItemAt(i);
++		if (descriptor->width == width && descriptor->height == height)
++			return descriptor;
++	}
++	return NULL;
+ }
+ 
+ 
+@@ -572,11 +598,17 @@ UVCCamDevice::SuggestVideoFrame(uint32& width, uint32& height)
+ 	// 320x240, so this is tried first here as a suggestion.
+ 	width = 320;
+ 	height = 240;
+-	if (!AcceptVideoFrame(width, height)) {
++	if (AcceptVideoFrame(width, height) != B_OK) {
+ 		const usb_video_frame_descriptor* descriptor
+ 			= (const usb_video_frame_descriptor*)fUncompressedFrames.FirstItem();
+-		width  = (*descriptor).width;
+-		height = (*descriptor).height;
++		if (descriptor == NULL) {
++			descriptor
++				= (const usb_video_frame_descriptor*)fMJPEGFrames.FirstItem();
++		}
++		if (descriptor == NULL)
++			return B_ERROR;
++		width = descriptor->width;
++		height = descriptor->height;
+ 	}
+ 	return B_OK;
+ }
+@@ -602,19 +634,34 @@ UVCCamDevice::AcceptVideoFrame(uint32& width, uint32& height)
+ 		height = 240;
+ 	}
+ 
+-	for (int i = 0; i<fUncompressedFrames.CountItems(); i++) {
+-		const usb_video_frame_descriptor* descriptor
+-			= (const usb_video_frame_descriptor*)fUncompressedFrames.ItemAt(i);
+-		if ((*descriptor).width == width && (*descriptor).height == height) {
+-			fUncompressedFrameIndex = i;
+-			SetVideoFrame(BRect(0, 0, width - 1, height - 1));
+-			return B_OK;
+-		}
++	const usb_video_frame_descriptor* uncompressed
++		= find_frame(fUncompressedFrames, width, height);
++	const usb_video_frame_descriptor* mjpeg = NULL;
++	if (fMJPEGFrames.CountItems() > 0 && _FindJPEGTranslator())
++		mjpeg = find_frame(fMJPEGFrames, width, height);
++
++	// Uncompressed frames need no decoding: they are taken unless the camera
++	// sends this size faster as MJPEG.
++	const usb_video_frame_descriptor* descriptor = uncompressed;
++	if (mjpeg != NULL && (uncompressed == NULL
++			|| mjpeg->default_frame_interval
++				< uncompressed->default_frame_interval)) {
++		descriptor = mjpeg;
++	}
++	if (descriptor == NULL) {
++		fprintf(stderr, "UVCCamDevice::AcceptVideoFrame() Invalid frame"
++			" dimensions\n");
++		return B_ERROR;
+ 	}
+ 
+-	fprintf(stderr, "UVCCamDevice::AcceptVideoFrame() Invalid frame dimensions"
+-		"\n");
+-	return B_ERROR;
++	// The camera counts its frames from 1, and may not reach 30 frames per
++	// second at every size: ask for the rate it suggests.
++	fCompressed = descriptor == mjpeg;
++	fFormatIndex = fCompressed ? fMJPEGFormatIndex : fUncompressedFormatIndex;
++	fFrameIndex = descriptor->frame_index;
++	fFrameInterval = descriptor->default_frame_interval;
++	SetVideoFrame(BRect(0, 0, width - 1, height - 1));
++	return B_OK;
+ }
+ 
+ 
+@@ -636,9 +683,9 @@ UVCCamDevice::_ProbeCommitFormat()
+ 	usb_video_probe_and_commit_controls request;
+ 	memset(&request, 0, sizeof(request));
+ 	request._hint.frame_interval = 1;
+-	request.frame_interval = 333333;
+-	request.format_index = fUncompressedFormatIndex;
+-	request.frame_index = fUncompressedFrameIndex;
++	request.frame_interval = fFrameInterval;
++	request.format_index = fFormatIndex;
++	request.frame_index = fFrameIndex;
+ 	size_t length = fHeaderDescriptor->version > 0x100 ? 34 : 26;
+ 	size_t actualLength = fDevice->ControlTransfer(
+ 		USB_REQTYPE_CLASS | USB_REQTYPE_INTERFACE_OUT, USB_VIDEO_RC_SET_CUR,
+@@ -722,12 +769,12 @@ UVCCamDevice::_SelectBestAlternate()
+ 			const BUSBEndpoint* endpoint = alternate->EndpointAt(j);
+ 			if (!endpoint->IsIsochronous() || !endpoint->IsInput())
+ 				continue;
+-			if (fMaxPayloadTransferSize > endpoint->MaxPacketSize())
++			uint32 bandwidth = _IsochronousPayloadSize(endpoint);
++			if (fMaxPayloadTransferSize > bandwidth)
+ 				continue;
+-			if (bestBandwidth != 0
+-				&& bestBandwidth < endpoint->MaxPacketSize())
++			if (bestBandwidth != 0 && bestBandwidth < bandwidth)
+ 				continue;
+-			bestBandwidth = endpoint->MaxPacketSize();
++			bestBandwidth = bandwidth;
+ 			endpointIndex = j;
+ 			alternateIndex = i;
+ 		}
+@@ -1266,89 +1313,143 @@ UVCCamDevice::FillFrameBuffer(BBuffer* buffer, bigtime_t* stamp)
+ 		// TODO: The Video Producer only outputs B_RGB32.  This is OK for most
+ 		// applications.  This could be leveraged if applications can
+ 		// consume B_YUV422.
+-		_DecodeColor((unsigned char*)buffer->Data(),
+-			(unsigned char*)f->Buffer(), w, h);
++		if (fCompressed) {
++			err = _DecodeMJPEG((uint8*)buffer->Data(),
++				(const uint8*)f->Buffer(), f->BufferLength(), w, h);
++		} else {
++			_DecodeColor((uint8*)buffer->Data(), (const uint8*)f->Buffer(),
++				f->BufferLength(), w, h);
++		}
+ 	}
+ 	delete f;
+-	return B_OK;
++	return err;
++}
++
++
++static inline uint8
++clip_color(int32 value)
++{
++	return value < 0 ? 0 : (value > 255 ? 255 : value);
+ }
+ 
+ 
++/*!	Converts a YUY2 frame (Y0 U Y1 V for each two pixels, the only
++	uncompressed format UVCCamDevice selects) to B_RGB32 with the BT.601
++	coefficients. A frame shorter than width x height leaves the rest black.
++*/
+ void
+-UVCCamDevice::_DecodeColor(unsigned char* dst, unsigned char* src,
++UVCCamDevice::_DecodeColor(uint8* dst, const uint8* src, size_t srcLength,
+ 	int32 width, int32 height)
+ {
+-	long int i;
+-	unsigned char* rawpt, * scanpt;
+-	long int size;
+-
+-	rawpt = src;
+-	scanpt = dst;
+-	size = width*height;
+-
+-	for ( i = 0; i < size; i++ ) {
+-	if ( (i/width) % 2 == 0 ) {
+-		if ( (i % 2) == 0 ) {
+-		/* B */
+-		if ( (i > width) && ((i % width) > 0) ) {
+-			*scanpt++ = (*(rawpt-width-1)+*(rawpt-width+1)
+-				+ *(rawpt+width-1)+*(rawpt+width+1))/4;	/* R */
+-			*scanpt++ = (*(rawpt-1)+*(rawpt+1)
+-				+ *(rawpt+width)+*(rawpt-width))/4;	/* G */
+-			*scanpt++ = *rawpt;					/* B */
+-		} else {
+-			/* first line or left column */
+-			*scanpt++ = *(rawpt+width+1);		/* R */
+-			*scanpt++ = (*(rawpt+1)+*(rawpt+width))/2;	/* G */
+-			*scanpt++ = *rawpt;				/* B */
+-		}
+-		} else {
+-		/* (B)G */
+-		if ( (i > width) && ((i % width) < (width-1)) ) {
+-			*scanpt++ = (*(rawpt+width)+*(rawpt-width))/2;	/* R */
+-			*scanpt++ = *rawpt;					/* G */
+-			*scanpt++ = (*(rawpt-1)+*(rawpt+1))/2;		/* B */
+-		} else {
+-			/* first line or right column */
+-			*scanpt++ = *(rawpt+width);	/* R */
+-			*scanpt++ = *rawpt;		/* G */
+-			*scanpt++ = *(rawpt-1);	/* B */
+-		}
+-		}
+-	} else {
+-		if ( (i % 2) == 0 ) {
+-		/* G(R) */
+-		if ( (i < (width*(height-1))) && ((i % width) > 0) ) {
+-			*scanpt++ = (*(rawpt-1)+*(rawpt+1))/2;		/* R */
+-			*scanpt++ = *rawpt;					/* G */
+-			*scanpt++ = (*(rawpt+width)+*(rawpt-width))/2;	/* B */
+-		} else {
+-			/* bottom line or left column */
+-			*scanpt++ = *(rawpt+1);		/* R */
+-			*scanpt++ = *rawpt;			/* G */
+-			*scanpt++ = *(rawpt-width);		/* B */
++	size_t pairs = min_c(srcLength / 4, (size_t)width * height / 2);
++	for (size_t i = 0; i < pairs; i++, src += 4) {
++		int32 u = src[1] - 128;
++		int32 v = src[3] - 128;
++		int32 red = 409 * v + 128;
++		int32 green = -100 * u - 208 * v + 128;
++		int32 blue = 516 * u + 128;
++
++		for (int32 j = 0; j < 2; j++) {
++			int32 y = 298 * (src[j * 2] - 16);
++			*dst++ = clip_color((y + blue) >> 8);
++			*dst++ = clip_color((y + green) >> 8);
++			*dst++ = clip_color((y + red) >> 8);
++			*dst++ = 255;
+ 		}
+-		} else {
+-		/* R */
+-		if ( i < (width*(height-1)) && ((i % width) < (width-1)) ) {
+-			*scanpt++ = *rawpt;					/* R */
+-			*scanpt++ = (*(rawpt-1)+*(rawpt+1)
+-				+ *(rawpt-width)+*(rawpt+width))/4;	/* G */
+-			*scanpt++ = (*(rawpt-width-1)+*(rawpt-width+1)
+-				+ *(rawpt+width-1)+*(rawpt+width+1))/4;	/* B */
+-		} else {
+-			/* bottom line or right column */
+-			*scanpt++ = *rawpt;				/* R */
+-			*scanpt++ = (*(rawpt-1)+*(rawpt-width))/2;	/* G */
+-			*scanpt++ = *(rawpt-width-1);		/* B */
++	}
++}
++
++
++
++
++/*!	MJPEG frames are decoded by the JPEG translator; without one, the camera
++	is only used with its uncompressed frames.
++*/
++bool
++UVCCamDevice::_FindJPEGTranslator()
++{
++	if (fJPEGTranslatorChecked)
++		return fHasJPEGTranslator;
++	fJPEGTranslatorChecked = true;
++
++	BTranslatorRoster* roster = BTranslatorRoster::Default();
++	translator_id* translators;
++	int32 count;
++	if (roster == NULL || roster->GetAllTranslators(&translators, &count)
++			!= B_OK) {
++		return false;
++	}
++
++	for (int32 i = 0; i < count && !fHasJPEGTranslator; i++) {
++		const translation_format* formats;
++		int32 formatCount;
++		if (roster->GetInputFormats(translators[i], &formats, &formatCount)
++				!= B_OK) {
++			continue;
+ 		}
++		for (int32 j = 0; j < formatCount; j++) {
++			if (formats[j].type == B_JPEG_FORMAT) {
++				fJPEGTranslator = translators[i];
++				fHasJPEGTranslator = true;
++				break;
++			}
+ 		}
+ 	}
+-	rawpt++;
+-	}
++	delete[] translators;
++
++	return fHasJPEGTranslator;
+ }
+ 
+ 
++/*!	Decodes an MJPEG frame to B_RGB32. A frame that is not a JPEG image of
++	the negotiated size is not used.
++*/
++status_t
++UVCCamDevice::_DecodeMJPEG(uint8* dst, const uint8* src, size_t srcLength,
++	int32 width, int32 height)
++{
++	if (srcLength < 4 || src[0] != 0xff || src[1] != 0xd8)
++		return B_BAD_DATA;
++
++	// The buffer keeps its memory from frame to frame.
++	BMemoryIO input(src, srcLength);
++	fDecodeBuffer.Seek(0, SEEK_SET);
++	status_t status = BTranslatorRoster::Default()->Translate(fJPEGTranslator,
++		&input, NULL, &fDecodeBuffer, B_TRANSLATOR_BITMAP);
++	if (status != B_OK)
++		return status;
++
++	size_t length = fDecodeBuffer.Position();
++	if (length < sizeof(TranslatorBitmap))
++		return B_BAD_DATA;
++
++	TranslatorBitmap header
++		= *(const TranslatorBitmap*)fDecodeBuffer.Buffer();
++	header.magic = B_BENDIAN_TO_HOST_INT32(header.magic);
++	header.bounds.right = B_BENDIAN_TO_HOST_FLOAT(header.bounds.right);
++	header.bounds.bottom = B_BENDIAN_TO_HOST_FLOAT(header.bounds.bottom);
++	header.rowBytes = B_BENDIAN_TO_HOST_INT32(header.rowBytes);
++	header.colors = (color_space)B_BENDIAN_TO_HOST_INT32(header.colors);
++
++	size_t lineLength = (size_t)width * 4;
++	if (header.magic != B_TRANSLATOR_BITMAP
++		|| header.bounds.right + 1 != width
++		|| header.bounds.bottom + 1 != height
++		|| (header.colors != B_RGB32 && header.colors != B_RGBA32)
++		|| header.rowBytes < lineLength
++		|| length - sizeof(header) < (size_t)header.rowBytes * height) {
++		return B_BAD_DATA;
++	}
++
++	const uint8* data = (const uint8*)fDecodeBuffer.Buffer() + sizeof(header);
++	for (int32 y = 0; y < height; y++) {
++		memcpy(dst, data, lineLength);
++		dst += lineLength;
++		data += header.rowBytes;
++	}
++
++	return B_OK;
++}
+ 
+ 
+ UVCCamDeviceAddon::UVCCamDeviceAddon(WebCamMediaAddOn* webcam)
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h
+index 9b60f38bfb..2e0a4ac625 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h
++++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCCamDevice.h
+@@ -10,6 +10,9 @@
+ 
+ #include "CamDevice.h"
+ #include "USB_video.h"
++
++#include <DataIO.h>
++#include <TranslationDefs.h>
+ #include <usb/USB_video.h>
+ 
+ 
+@@ -46,8 +49,12 @@ private:
+ 			status_t			_ProbeCommitFormat();
+ 			status_t			_SelectBestAlternate();
+ 			status_t			_SelectIdleAlternate();
+-			void 				_DecodeColor(unsigned char *dst,
+-									unsigned char *src, int32 width,
++			void				_DecodeColor(uint8* dst, const uint8* src,
++									size_t srcLength, int32 width,
++									int32 height);
++			bool				_FindJPEGTranslator();
++			status_t			_DecodeMJPEG(uint8* dst, const uint8* src,
++									size_t srcLength, int32 width,
+ 									int32 height);
+ 
+ 			void				_AddProcessingParameter(BParameterGroup* group,
+@@ -72,9 +79,15 @@ private:
+ 			uint16				fControlRequestIndex;
+ 			uint32				fStreamingIndex;
+ 			uint32				fUncompressedFormatIndex;
+-			uint32				fUncompressedFrameIndex;
+ 			uint32				fMJPEGFormatIndex;
+-			uint32				fMJPEGFrameIndex;
++			uint32				fFormatIndex;
++			uint32				fFrameIndex;
++			uint32				fFrameInterval;
++			bool				fCompressed;
++			bool				fJPEGTranslatorChecked;
++			bool				fHasJPEGTranslator;
++			translator_id		fJPEGTranslator;
++			BMallocIO			fDecodeBuffer;
+ 			uint32				fMaxVideoFrameSize;
+ 			uint32				fMaxPayloadTransferSize;
+ 
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp
+index 49a6651296..cd25c19fdc 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp
++++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.cpp
+@@ -70,6 +70,13 @@ UVCDeframer::Write(const void* buffer, size_t size)
+ 	The first frame after the start is dropped, it usually begins in the middle,
+ 	and so is a frame the camera marked as broken.
+ */
++void
++UVCDeframer::PacketsLost()
++{
++	fFrameBroken = true;
++}
++
++
+ void
+ UVCDeframer::_FinishFrame()
+ {
+diff --git a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h
+index 377a9f9844..f707d53b72 100644
+--- a/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h
++++ b/src/add-ons/media/media-add-ons/usb_webcam/addons/uvc/UVCDeframer.h
+@@ -19,6 +19,7 @@ public:
+ 					// BPositionIO interface
+ 					// write from usb transfers
+ 	virtual ssize_t				Write(const void *buffer, size_t size);
++	virtual void				PacketsLost();
+ 
+ private:
+ 	void						_PrintBuffer(const void* buffer, size_t size);
 diff --git a/src/add-ons/media/media-add-ons/video_mixer/CpuCapabilities.cpp b/src/add-ons/media/media-add-ons/video_mixer/CpuCapabilities.cpp
 index 3fecc53dd4..badaa98c1f 100644
 --- a/src/add-ons/media/media-add-ons/video_mixer/CpuCapabilities.cpp
@@ -28349,6 +29258,29 @@ index 381231ed87..4c4e703074 100644
  	if(f.forward_history != w.forward_history)
  		context.writeAttr(gKey_forward_history, (int32)f.forward_history);
  	if(f.backward_history != w.backward_history)
+diff --git a/src/data/package_infos/generic/haiku b/src/data/package_infos/generic/haiku
+index 7788b34212..ca321b4ca2 100644
+--- a/src/data/package_infos/generic/haiku
++++ b/src/data/package_infos/generic/haiku
+@@ -63,6 +63,10 @@ requires {
+ #endif
+ 
+ #ifdef HAIKU_REGULAR_BUILD
++#if defined(HAIKU_PACKAGING_ARCH_arm)
++	// the Toshiba AC100: its Wi-Fi is a Ralink RT3070
++	ralink_wifi_firmwares
++#else
+ #if defined(HAIKU_PACKAGING_ARCH_x86_64)
+ 	atheros10k_wifi_firmwares
+ #endif
+@@ -71,6 +75,7 @@ requires {
+ 	realtek_rtw88_wifi_firmwares
+ 	ralink_wifi_firmwares
+ 	realtek_wifi_firmwares
++#endif
+ #endif
+ 
+ 	coreutils
 diff --git a/src/kits/bluetooth/DiscoveryListener.cpp b/src/kits/bluetooth/DiscoveryListener.cpp
 index fd090f75e9..6676bc2659 100644
 --- a/src/kits/bluetooth/DiscoveryListener.cpp
@@ -28649,6 +29581,23 @@ index d9af463a6c..aef3bf39fb 100644
  
  #include <MediaNode.h>
  #include <MediaRoster.h>
+diff --git a/src/libs/compat/freebsd_network/compat/dev/usb/usbdevs b/src/libs/compat/freebsd_network/compat/dev/usb/usbdevs
+index b694bcdb1d..4cb1f795a3 100644
+--- a/src/libs/compat/freebsd_network/compat/dev/usb/usbdevs
++++ b/src/libs/compat/freebsd_network/compat/dev/usb/usbdevs
+@@ -3343,8 +3343,12 @@ product MSI RT2573_2		0x6877	RT2573
+ product MSI RT3070_4		0x6899	RT3070
+ product MSI RT3070_5		0x821a	RT3070
+ product MSI RT3070_10		0x822a	RT3070
++product MSI RT3070_12		0x822b	RT3070
++product MSI RT3070_13		0x822c	RT3070
+ product MSI RT3070_6		0x870a	RT3070
+ product MSI RT3070_11		0x871a	RT3070
++product MSI RT3070_14		0x871b	RT3070
++product MSI RT3070_15		0x871c	RT3070
+ product MSI RT3070_7		0x899a	RT3070
+ product MSI RT2573_3		0xa861	RT2573
+ product MSI RT2573_4		0xa874	RT2573
 diff --git a/src/preferences/bluetooth/BluetoothMain.cpp b/src/preferences/bluetooth/BluetoothMain.cpp
 index 1c5457cbdd..75bbacc3de 100644
 --- a/src/preferences/bluetooth/BluetoothMain.cpp
@@ -38406,7 +39355,7 @@ index 0000000000..886d058ad0
 +	long_info = "led_server ©2026 Andrea Bernardi"
 +};
 diff --git a/src/servers/media/DefaultManager.cpp b/src/servers/media/DefaultManager.cpp
-index fc6bdc868b..2b9fec2032 100644
+index fc6bdc868b..6ae7303198 100644
 --- a/src/servers/media/DefaultManager.cpp
 +++ b/src/servers/media/DefaultManager.cpp
 @@ -67,6 +67,8 @@ DefaultManager::DefaultManager()
@@ -38478,7 +39427,17 @@ index fc6bdc868b..2b9fec2032 100644
  status_t
  DefaultManager::Rescan()
  {
-@@ -452,6 +494,23 @@ DefaultManager::_RescanThread()
+@@ -427,7 +469,8 @@ DefaultManager::_RescanThread()
+ 		locker.Unlock();
+ 
+ 		for (int32 i = 0; i < pendingCount; i++)
+-			_HandlePresence(pending[i].node, pending[i].present);
++			_HandlePresence(pending[i].node, pending[i].present,
++				pending[i].pluggedIn);
+ 
+ 		// We do not search for the system time source,
+ 		// it should already exist
+@@ -452,6 +495,23 @@ DefaultManager::_RescanThread()
  			_FindPhysical(&fPhysicalAudioIn, kMsgTypeAudioIn, true,
  				B_MEDIA_RAW_AUDIO);
  
@@ -38502,7 +39461,7 @@ index fc6bdc868b..2b9fec2032 100644
  		// A default that only stands in for an absent saved device goes
  		// back to that device once it has a node, e.g. a USB sound card
  		// plugged in after the media services started. The mixer is
-@@ -464,6 +523,12 @@ DefaultManager::_RescanThread()
+@@ -464,6 +524,12 @@ DefaultManager::_RescanThread()
  			if (saved != fPhysicalAudioOut) {
  				fPhysicalAudioOut = saved;
  				fMixerConnected = false;
@@ -38515,7 +39474,7 @@ index fc6bdc868b..2b9fec2032 100644
  			}
  		}
  		if (fPhysicalAudioIn != -1
-@@ -620,6 +685,10 @@ DefaultManager::_FindPhysical(volatile media_node_id *id, uint32 default_type,
+@@ -620,6 +686,10 @@ DefaultManager::_FindPhysical(volatile media_node_id *id, uint32 default_type,
  					continue;
  			}
  		}
@@ -38526,11 +39485,82 @@ index fc6bdc868b..2b9fec2032 100644
  		if (firstReal < 0)
  			firstReal = i;
  
+@@ -810,9 +880,12 @@ DefaultManager::_SetAbsent(media_node_id node, bool absent)
+ 	the NodeManager lock its caller holds.
+ */
+ void
+-DefaultManager::_HandlePresence(media_node_id node, bool present)
++DefaultManager::_HandlePresence(media_node_id node, bool present,
++	bool pluggedIn)
+ {
+-	if (present == !_IsAbsent(node))
++	// A device plugged in for the first time was never absent; it is
++	// handled all the same.
++	if (present == !_IsAbsent(node) && !(present && pluggedIn))
+ 		return;
+ 	_SetAbsent(node, !present);
+ 
+@@ -821,10 +894,13 @@ DefaultManager::_HandlePresence(media_node_id node, bool present)
+ 
+ 	live_node_info info;
+ 	const char* name = "?";
++	uint64 kinds = 0;
+ 	media_node clone;
+ 	if (fRoster->GetNodeFor(node, &clone) == B_OK) {
+-		if (fRoster->GetLiveNodeInfo(clone, &info) == B_OK)
++		if (fRoster->GetLiveNodeInfo(clone, &info) == B_OK) {
+ 			name = info.name;
++			kinds = info.node.kind;
++		}
+ 		fRoster->ReleaseNode(clone);
+ 	}
+ 
+@@ -900,6 +976,24 @@ DefaultManager::_HandlePresence(media_node_id node, bool present)
+ 			syslog(LOG_NOTICE, "media_server: default audio input \"%s\" is"
+ 				" back; using it\n", name);
+ 		}
++
++		// Headphones that are plugged in take the sound, as on other
++		// systems: new ones, and ones that come back while another output
++		// was chosen. The device becomes the saved default output, as if it
++		// had been chosen in the Media preferences; unplugged again, the
++		// sound goes to a stand-in and comes back to it (above).
++		if (pluggedIn && (kinds & B_PHYSICAL_OUTPUT) != 0
++			&& (kinds & B_BUFFER_CONSUMER) != 0
++			&& (node != fPhysicalAudioOut || fUsingFallback[outIndex])) {
++			fPhysicalAudioOut = node;
++			fPhysicalAudioOutInputID = 0;
++			fPhysicalAudioOutInputName[0] = '\0';
++			fUsingFallback[outIndex] = false;
++			fAudioOutAwayFrom = -1;
++			fMixerConnected = false;
++			syslog(LOG_NOTICE, "media_server: \"%s\" was plugged in; the"
++				" sound goes there\n", name);
++		}
+ 	}
+ 	// The rest of this pass of _RescanThread() reconnects the mixer, and
+ 	// restores a saved default that was absent at start and has this node.
+@@ -910,12 +1004,14 @@ DefaultManager::_HandlePresence(media_node_id node, bool present)
+ 	its device went away or came back. Queues it for _HandlePresence().
+ */
+ void
+-DefaultManager::DevicePresenceChanged(media_node_id node, bool present)
++DefaultManager::DevicePresenceChanged(media_node_id node, bool present,
++	bool pluggedIn)
+ {
+ 	BAutolock locker(fRescanLock);
+ 	if (fPendingPresenceCount < kMaxAbsentNodes) {
+ 		fPendingPresence[fPendingPresenceCount].node = node;
+ 		fPendingPresence[fPendingPresenceCount].present = present;
++		fPendingPresence[fPendingPresenceCount].pluggedIn = pluggedIn;
+ 		fPendingPresenceCount++;
+ 	}
+ 	Rescan();
 diff --git a/src/servers/media/DefaultManager.h b/src/servers/media/DefaultManager.h
-index c3f98686fd..e2ab40d07f 100644
+index c3f98686fd..4e5a6a0a17 100644
 --- a/src/servers/media/DefaultManager.h
 +++ b/src/servers/media/DefaultManager.h
-@@ -42,6 +42,10 @@ public:
+@@ -42,9 +42,16 @@ public:
  									int32 *input_id, node_type type);
  			status_t			Rescan();
  
@@ -38539,9 +39569,16 @@ index c3f98686fd..e2ab40d07f 100644
 +			void				SetOutputAvailable(media_node_id node,
 +									bool available);
  			// A physical node's device went away or came back.
++			// A physical node's device went away or came back. A device
++			// that is plugged in (for the first time or again) becomes the
++			// default output if it has one.
  			void				DevicePresenceChanged(media_node_id node,
- 									bool present);
-@@ -70,6 +74,7 @@ private:
+-									bool present);
++									bool present, bool pluggedIn);
+ 
+ 			void				Dump();
+ 
+@@ -70,10 +77,11 @@ private:
  			static	int32		_TypeIndex(uint32 defaultType);
  			bool				_SavedDefault(uint32 defaultType,
  									BMessage* _saved) const;
@@ -38549,7 +39586,20 @@ index c3f98686fd..e2ab40d07f 100644
  			bool				_IsAbsent(media_node_id node) const;
  			void				_SetAbsent(media_node_id node, bool absent);
  			void				_HandlePresence(media_node_id node,
-@@ -125,6 +130,11 @@ private:
+-									bool present);
++									bool present, bool pluggedIn);
+ 
+ private:
+ 			volatile bool 		fMixerConnected;
+@@ -116,6 +124,7 @@ private:
+ 			struct PendingPresence {
+ 				media_node_id	node;
+ 				bool			present;
++				bool			pluggedIn;
+ 			};
+ 			PendingPresence		fPendingPresence[kMaxAbsentNodes];
+ 			int32				fPendingPresenceCount;
+@@ -125,6 +134,11 @@ private:
  			thread_id			fRescanThread;
  			int32 				fRescanRequested;
  			BLocker				fRescanLock;
@@ -38562,7 +39612,7 @@ index c3f98686fd..e2ab40d07f 100644
  };
  
 diff --git a/src/servers/media/NodeManager.cpp b/src/servers/media/NodeManager.cpp
-index d3ac2ebc0b..551d657bd3 100644
+index d3ac2ebc0b..a395ab9e0b 100644
 --- a/src/servers/media/NodeManager.cpp
 +++ b/src/servers/media/NodeManager.cpp
 @@ -93,6 +93,14 @@ NodeManager::~NodeManager()
@@ -38580,8 +39630,22 @@ index d3ac2ebc0b..551d657bd3 100644
  status_t
  NodeManager::SetDefaultNode(node_type type, const media_node* node,
  	const dormant_node_info* info, const media_input* input)
+@@ -144,10 +152,11 @@ NodeManager::RescanDefaultNodes()
+ 
+ /*!	A node reported that its device went away or came back. */
+ void
+-NodeManager::DevicePresenceChanged(media_node_id node, bool present)
++NodeManager::DevicePresenceChanged(media_node_id node, bool present,
++	bool pluggedIn)
+ {
+ 	// Not under this lock: DefaultManager only queues it, under its own.
+-	fDefaultManager->DevicePresenceChanged(node, present);
++	fDefaultManager->DevicePresenceChanged(node, present, pluggedIn);
+ }
+ 
+ 
 diff --git a/src/servers/media/NodeManager.h b/src/servers/media/NodeManager.h
-index 33b8640c85..ceb966bfb9 100644
+index 33b8640c85..eccb0ac077 100644
 --- a/src/servers/media/NodeManager.h
 +++ b/src/servers/media/NodeManager.h
 @@ -61,6 +61,8 @@ public:
@@ -38593,6 +39657,32 @@ index 33b8640c85..ceb966bfb9 100644
  			status_t			SetDefaultNode(node_type type,
  									const media_node* node,
  									const dormant_node_info* info,
+@@ -70,7 +72,7 @@ public:
+ 									int32* _inputID);
+ 			status_t			RescanDefaultNodes();
+ 			void				DevicePresenceChanged(media_node_id node,
+-									bool present);
++									bool present, bool pluggedIn);
+ 
+ 	// Management of live nodes
+ 			status_t			RegisterNode(media_addon_id addOnID,
+diff --git a/src/servers/media/NotificationManager.cpp b/src/servers/media/NotificationManager.cpp
+index a712a9eb2e..17ce7fdbca 100644
+--- a/src/servers/media/NotificationManager.cpp
++++ b/src/servers/media/NotificationManager.cpp
+@@ -201,8 +201,10 @@ NotificationManager::SendNotifications(BMessage *msg)
+ 		bool present;
+ 		int32 nodeID;
+ 		if (msg->FindBool("device_present", &present) == B_OK
+-			&& msg->FindInt32("be:node_id", &nodeID) == B_OK)
+-			gNodeManager->DevicePresenceChanged(nodeID, present);
++			&& msg->FindInt32("be:node_id", &nodeID) == B_OK) {
++			gNodeManager->DevicePresenceChanged(nodeID, present,
++				msg->GetBool("plugged_in", false));
++		}
+ 	}
+ 
+ 	// Collect the receivers under the lock, send without it. Each send may
 diff --git a/src/servers/media/media_server.cpp b/src/servers/media/media_server.cpp
 index 561eeec68a..c62f65f00c 100644
 --- a/src/servers/media/media_server.cpp
@@ -38615,64 +39705,6 @@ index 561eeec68a..c62f65f00c 100644
  		case B_SOME_APP_QUIT:
  		{
  			BString mimeSig;
-diff --git a/src/servers/net/NetServer.cpp b/src/servers/net/NetServer.cpp
-index 4d9cc9218a..25361338b5 100644
---- a/src/servers/net/NetServer.cpp
-+++ b/src/servers/net/NetServer.cpp
-@@ -981,6 +981,23 @@ NetServer::_AutoJoinNetwork(const BMessage& message)
- 		} else if (networkMessage.FindString("name", &networkName) == B_OK)
- 			status = device.GetNetwork(networkName, network);
- 
-+		if (status == B_OK
-+			&& network.authentication_mode > B_NETWORK_AUTHENTICATION_NONE
-+			&& !networkMessage.HasUInt32("authentication_mode")
-+			&& !networkMessage.HasString("password")) {
-+			// A name-only entry (see _RememberNetwork()) of a protected
-+			// network: the wpa_supplicant has no password for it, or it would
-+			// have stored the network with its authentication mode (which
-+			// BNetworkSettings keeps as "authentication_mode", converted from
-+			// the "authentication" string of the file), so it could only ask
-+			// the user for one. Its dialog keeps it from handling any event
-+			// while it is open, which stalls a join that is in progress, and
-+			// every auto-join retry would open another.
-+			printf("auto join network \"%s\": skipped, no password\n",
-+				network.name);
-+			continue;
-+		}
-+
- 		if (status == B_OK) {
- 			status = _JoinNetwork(message, mac != NULL ? &link : NULL,
- 				network.name);
-@@ -1149,16 +1166,27 @@ NetServer::_RememberNetwork(const BMessage& message)
- {
- 	const char* name = message.GetString("name", NULL);
- 
-+	BNetworkDevice device(message.GetString("device", ""));
- 	wireless_network network;
- 	BNetworkAddress address;
-+	bool found = false;
- 	if (name == NULL && message.FindFlat("address", &address) == B_OK
--		&& BNetworkDevice(message.GetString("device", "")).GetNetwork(address,
--			network) == B_OK) {
-+		&& device.GetNetwork(address, network) == B_OK) {
- 		name = network.name;
-+		found = true;
- 	}
- 	if (name == NULL || name[0] == '\0')
- 		return;
- 
-+	// A protected network is stored by the wpa_supplicant itself, with its
-+	// authentication mode, when the user asks it to save the configuration;
-+	// it keeps the password in its keyring. A name-only entry would only make
-+	// auto-join ask for the password again on every start.
-+	if (!found && device.GetNetwork(name, network) == B_OK)
-+		found = true;
-+	if (found && network.authentication_mode > B_NETWORK_AUTHENTICATION_NONE)
-+		return;
-+
- 	uint32 cookie = 0;
- 	BMessage existing;
- 	while (fSettings.GetNextNetwork(cookie, existing) == B_OK) {
 diff --git a/src/system/boot/platform/efi/arch/arm/arch_dtb.cpp b/src/system/boot/platform/efi/arch/arm/arch_dtb.cpp
 index e1f076fad5..b8a7f57082 100644
 --- a/src/system/boot/platform/efi/arch/arm/arch_dtb.cpp

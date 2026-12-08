@@ -1,0 +1,92 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Mon, 7 Dec 2026 23:26:52 +0100
+Subject: [PATCH 8/8] Bluetooth preferences: find the device menu item by its
+ device
+
+Setting the friendly name looked up the menu item of the active local
+device by the name the controller reports now. That name does not have
+to be the label the menu was built with: after the dongle was unplugged
+and plugged back in, FindItem() returned NULL and the preferences
+crashed in MessageReceived().
+
+Look the item up by the LocalDevice pointer its message carries, and
+leave the menu alone when there is none.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+(cherry picked from commit b22e6c1bf5d310eaa8916e973b828f708f22a049)
+---
+ .../bluetooth/BluetoothSettingsView.cpp       | 29 +++++++++++++++++--
+ .../bluetooth/BluetoothSettingsView.h         |  2 ++
+ 2 files changed, 28 insertions(+), 3 deletions(-)
+
+diff --git a/src/preferences/bluetooth/BluetoothSettingsView.cpp b/src/preferences/bluetooth/BluetoothSettingsView.cpp
+index 39db3e0a6b..585b0658cb 100644
+--- a/src/preferences/bluetooth/BluetoothSettingsView.cpp
++++ b/src/preferences/bluetooth/BluetoothSettingsView.cpp
+@@ -208,9 +208,14 @@ BluetoothSettingsView::MessageReceived(BMessage* message)
+ 
+ 			BString friendlyName = fFriendlyName->Text();
+ 
+-			BMenuItem* item = fLocalDevicesMenu->FindItem(ActiveLocalDevice->GetFriendlyName());
+-			item->SetLabel(friendlyName);
+-			item->SetMarked(true);
++			// Look the item up by its device, not by its label: the name the
++			// controller reports now does not have to be the one the menu
++			// was built with, for instance after the dongle was replugged.
++			BMenuItem* item = _LocalDeviceItem(ActiveLocalDevice);
++			if (item != NULL) {
++				item->SetLabel(friendlyName);
++				item->SetMarked(true);
++			}
+ 
+ 			ActiveLocalDevice->SetFriendlyName(friendlyName);
+ 			fSettings.SetLocalName(friendlyName);
+@@ -299,6 +304,24 @@ BluetoothSettingsView::_BuildLocalDevicesMenu()
+ 	}
+ }
+ 
++BMenuItem*
++BluetoothSettingsView::_LocalDeviceItem(LocalDevice* lDevice)
++{
++	for (int32 i = 0; i < fLocalDevicesMenu->CountItems(); i++) {
++		BMenuItem* item = fLocalDevicesMenu->ItemAt(i);
++		LocalDevice* itemDevice;
++		if (item->Message() != NULL
++			&& item->Message()->FindPointer("LocalDevice",
++				(void**)&itemDevice) == B_OK
++			&& itemDevice == lDevice) {
++			return item;
++		}
++	}
++
++	return NULL;
++}
++
++
+ void
+ BluetoothSettingsView::_MarkLocalDevice(LocalDevice* lDevice)
+ {
+diff --git a/src/preferences/bluetooth/BluetoothSettingsView.h b/src/preferences/bluetooth/BluetoothSettingsView.h
+index 60c57ce4b8..8823efdd61 100644
+--- a/src/preferences/bluetooth/BluetoothSettingsView.h
++++ b/src/preferences/bluetooth/BluetoothSettingsView.h
+@@ -17,6 +17,7 @@ class ExtendedLocalDeviceView;
+ 
+ class BBox;
+ class BMenuField;
++class BMenuItem;
+ class BPopUpMenu;
+ class BSlider;
+ class BOptionPopUp;
+@@ -35,6 +36,7 @@ private:
+ 			void				_BuildLocalDevicesMenu();
+ 			bool				_SetDeviceClass(uint8 major, uint8 minor,
+ 									uint16 service);
++			BMenuItem*			_LocalDeviceItem(LocalDevice* lDevice);
+ 			void				_MarkLocalDevice(LocalDevice* lDevice);
+ 			int					_GetClassForMenu();
+ 
+-- 
+2.39.5
+
