@@ -15,12 +15,22 @@ libwebp
 fontconfig
 libedit
 libvorbis
+# the JPEG 2000, ICNS and AVIF translators (AVIF reads only: no encoder) and
+# the Gutenprint printer driver of the regular image
+jasper
+libicns
+libavif
+gutenprint
 timgmsoundfont
 sounds_community_default
 ca_root_certificates
 # needed by libidn2 and libpsl (curl, wget), which come with the system
 # image without it
 libunistring
+# command line tools of the regular image
+netcat
+tcpdump
+sharutils
 
 # applications
 webpositive
