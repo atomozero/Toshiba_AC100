@@ -190,6 +190,38 @@ elif [ -n "$APPS_DIR" ]; then
 		|| cmds+=("cp -f :$R/libffi_bootstrap-3.4.6-1-arm.hpkg $P/libffi_bootstrap-3.4.6-1-arm.hpkg")
 fi
 
+# le cartelle e i file della home che l'immagine regular di Haiku aggiunge
+# (build/jam/images/definitions/regular) e la minimum, da cui partiamo, no:
+# le cartelle della posta, i dati dei provider per E-mail, la stampante
+# Anteprima. Gli attributi vengono dagli .rdef, come fa la build (ResAttr:
+# rc, poi resattr; "cp -a" copia solo gli attributi sulla cartella).
+# Le scorciatoie (shortcuts_settings) le scrive il pacchetto ac100_keys.
+HAIKU_SRC=${HAIKU_SRC:-$(cd "$G/.." && pwd)}
+H=$T/home-files
+"$T_TOOLS/rm_attrs" -rf "$H" 2>/dev/null || rm -rf "$H"
+mkdir -p "$H/attrs" "$H/rsrc" "$H/ProviderInfo"
+resattr_file() {	# <file di uscita> <.rdef>
+	"$T_TOOLS/rc/rc" -o "$H/rsrc/$(basename "$2").rsrc" "$2"
+	"$T_TOOLS/resattr/resattr" -O -o "$1" "$H/rsrc/$(basename "$2").rsrc"
+}
+DA=$HAIKU_SRC/src/data/directory_attrs
+cmds+=("mkdir -p /myfs/home/config/settings/Mail/ProviderInfo"
+	"mkdir -p /myfs/home/config/settings/touchpad"
+	"mkdir -p /myfs/home/config/settings/boot/launch")
+for d in mail mail/draft mail/in mail/out mail/queries mail/sent mail/spam \
+		config/settings/printers/Preview; do
+	n=home-${d//\//-}
+	[ "$d" = config/settings/printers/Preview ] \
+		&& n=home-config-settings-printers-preview
+	resattr_file "$H/attrs/$n" "$DA/$n.rdef"
+	cmds+=("mkdir -p /myfs/home/$d" "cp -a :$H/attrs/$n /myfs/home/$d")
+done
+for f in "$HAIKU_SRC"/src/preferences/mail/ProviderInfo/*.rdef; do
+	n=$(basename "$f" .rdef)
+	resattr_file "$H/ProviderInfo/$n" "$f"
+	cmds+=("cp -f :$H/ProviderInfo/$n /myfs/home/config/settings/Mail/ProviderInfo/$n")
+done
+
 if [ -n "${RELEASE:-}" ]; then
 	A=/boot/system/apps
 	cmds+=("mkdir -p /myfs/home/Desktop"
