@@ -13,6 +13,11 @@
 #                  strings change)
 #   yt_dlp         yt-dlp, for YouTube in Cinema
 #   salagiochi     SalaGiochi and "Add games", with the libretro cores
+#   ac100_keys     the shortcuts of the keys of the top row (tools/ac100-keys):
+#                  mediakey for the media keys, ac100-volume for the volume
+#                  keys (it shows the level), ac100-wifi-toggle for the
+#                  antenna key, and ac100-keys-setup that writes them, with
+#                  Haiku's default shortcuts, after the package is installed
 #
 # ONLY="ac100_install" (a list) builds only those packages.
 #
@@ -25,6 +30,7 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 ONLY=${ONLY:-}
 want() { [ -z "$ONLY" ] || [[ " $ONLY " == *" $1 "* ]]; }
 INSTALL_VERSION=1.1.1
+KEYS_VERSION=1.0.0
 . "$HOME/haiku-arm/apps-extra/scripts/env.sh"
 SALAGIOCHI=${SALAGIOCHI:-$HOME/haiku-arm/salagiochi}
 if want salagiochi; then
@@ -32,7 +38,11 @@ if want salagiochi; then
 fi
 # the U-Boot of the release (u-boot-dtb-tegra.bin, the u-boot-ac100.bin sent
 # with tegrarcm): the installer can put it on the eMMC
-UBOOT=${UBOOT:?the u-boot-dtb-tegra.bin of the release}
+if want ac100_install; then
+	UBOOT=${UBOOT:?the u-boot-dtb-tegra.bin of the release}
+fi
+# the Haiku sources: their default shortcuts go in ac100_keys
+HAIKU_SRC=${HAIKU_SRC:-$HOME/haiku-arm/wt-rel}
 # the single-file release of yt-dlp (Cinema plays YouTube with it) and its
 # version, e.g. YTDLP=~/Downloads/yt-dlp YTDLP_VERSION=2026.11.23; check it
 # against the SHA2-256SUMS of that release first
@@ -106,6 +116,55 @@ requires		{
 EOF
 bash "$HOME/haiku-arm/apps-extra/scripts/mkpkg.sh" "$ST" "$W/ac100_install.PackageInfo" \
 	"$OUTDIR/ac100_install-$INSTALL_VERSION-1-arm.hpkg"
+fi
+
+if want ac100_keys; then
+# ----------------------------------------------------------------- ac100_keys
+S=$HERE/tools/ac100-keys
+ST=$W/ac100_keys
+mkdir -p "$ST/bin" "$ST/data/ac100-keys" "$ST/boot/post-install"
+for t in mediakey ac100-keys-setup; do
+	$CXX -O2 -Wall $ARCHFLAGS -s -o "$ST/bin/$t" "$S/$t.cpp" -lbe
+done
+$CXX -O2 -Wall $ARCHFLAGS -s -o "$ST/bin/ac100-volume" "$S/ac100-volume.cpp" \
+	-lbe -lmedia
+cp "$S/ac100-wifi-toggle.sh" "$ST/bin/ac100-wifi-toggle"
+cp "$S/post-install.sh" "$ST/boot/post-install/ac100-keys-setup.sh"
+chmod +x "$ST/bin/ac100-wifi-toggle" "$ST/boot/post-install/ac100-keys-setup.sh"
+cp "$HAIKU_SRC/data/settings/shortcuts_settings" "$ST/data/ac100-keys/"
+cat > "$W/ac100_keys.PackageInfo" <<EOF
+name			ac100_keys
+version			$KEYS_VERSION-1
+architecture	arm
+summary			"The media, volume and Wi-Fi keys of the Toshiba AC100"
+description		"Gives the keys of the AC100's top row their shortcuts: the media keys control the player that is open (Cinema or MediaPlayer, also from behind), the volume keys show the level as they change it, the antenna key switches the Wi-Fi off and on again. Haiku's default shortcuts are written too when there are none."
+packager		"atomozero <bernardi.andrea@gmail.com>"
+vendor			"atomozero"
+copyrights		{
+	"2026 Andrea Bernardi"
+}
+licenses		{
+	"MIT"
+}
+urls			{
+	"https://github.com/atomozero/Toshiba_AC100"
+}
+provides		{
+	ac100_keys = $KEYS_VERSION
+	cmd:mediakey = $KEYS_VERSION
+	cmd:ac100_wifi_toggle = $KEYS_VERSION
+	cmd:ac100_keys_setup = $KEYS_VERSION
+	cmd:ac100_volume = $KEYS_VERSION
+}
+requires		{
+	haiku
+}
+post-install-scripts {
+	"boot/post-install/ac100-keys-setup.sh"
+}
+EOF
+bash "$HOME/haiku-arm/apps-extra/scripts/mkpkg.sh" "$ST" "$W/ac100_keys.PackageInfo" \
+	"$OUTDIR/ac100_keys-$KEYS_VERSION-1-arm.hpkg"
 fi
 
 if want yt_dlp; then
@@ -208,6 +267,7 @@ bash "$HOME/haiku-arm/apps-extra/scripts/mkpkg.sh" "$ST" "$W/salagiochi.PackageI
 fi
 
 FIX=()
+want ac100_keys && FIX+=("$OUTDIR/ac100_keys-$KEYS_VERSION-1-arm.hpkg")
 want ac100_install && FIX+=("$OUTDIR/ac100_install-$INSTALL_VERSION-1-arm.hpkg")
 want salagiochi && FIX+=("$OUTDIR/salagiochi-1.0.0-1-arm.hpkg")
 for f in "${FIX[@]}"; do

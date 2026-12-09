@@ -26,6 +26,8 @@ libunistring
 webpositive
 salagiochi
 ac100_install
+# the shortcuts of the keys of the top row (media, volume, Wi-Fi)
+ac100_keys
 cricket
 haiku_softphone
 atomo123

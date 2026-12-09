@@ -33,9 +33,24 @@ to use it day by day. To write the card and start the system, see
 
 ## The keyboard and the touchpad
 
-- **Brightness**: Fn+F4 darker, Fn+F5 brighter, or the slider in Preferences > Screen.
-- **Touchpad on and off**: Fn+F9. The embedded controller remembers it, also after
-  switching off: if the touchpad does not move the pointer, press Fn+F9 first.
+The keys of the top row, after Esc, do what their pictures show:
+
+- **Media** (the first four: previous, play/pause, stop, next): they control the player
+  that is open, Cinema or MediaPlayer, also while another window is in front. In
+  Cinema, previous and next go a minute back or on, or to the short before or after.
+- **Brightness** (the two suns): darker and brighter, or the slider in
+  Preferences > Screen.
+- **Wi-Fi** (the antenna): switches the Wi-Fi off, and on again; it then joins the
+  network it knows in a few seconds. A notification says which.
+- **Touchpad on and off**: Fn+F9 (the touchpad picture). The embedded controller
+  remembers it, also after switching off: if the touchpad does not move the pointer,
+  press Fn+F9 first.
+- **Volume** (minus, plus and the speaker): down, up and mute, with the level shown
+  for 3 seconds.
+- The five keys after them are Print Screen, Home, End, Insert and Delete.
+
+These are shortcuts of Preferences > Shortcuts, written by the ac100_keys package
+when it is installed; a key given a shortcut of one's own there keeps it.
 - Closing the lid switches the backlight off; opening it switches it on again.
 
 ## Battery and power
