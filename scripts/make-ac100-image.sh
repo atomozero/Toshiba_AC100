@@ -114,7 +114,11 @@ d16() {	# <nome> <ripiego>: il pacchetto completo delle app D16, se c'e'
 	echo "$2"
 }
 replace zlib-1.2.13-1-arm.hpkg "$(d16 zlib $R/zlib_bootstrap-1.3.2-1-arm.hpkg)"
-replace freetype-2.6.3-1-arm.hpkg $R/freetype_bootstrap-2.13.3-1-arm.hpkg
+# FreeType with libpng (apps-extra/scripts/build-freetype.sh) for colour
+# emoji; freetype_bootstrap has no PNG support
+FREETYPE_HPKG=$R/freetype_bootstrap-2.13.3-1-arm.hpkg
+for f in "$EXTRA_DIR"/freetype-[0-9]*-arm.hpkg; do [ -f "$f" ] && FREETYPE_HPKG=$f; done
+replace freetype-2.6.3-1-arm.hpkg "$FREETYPE_HPKG"
 replace bash-4.4.023-1-arm.hpkg "$(d16 bash $R/bash_bootstrap-5.3-1-arm.hpkg)"
 replace ncurses6-6.2-1-arm.hpkg $R/ncurses6_bootstrap-6.6-1-arm.hpkg
 replace coreutils-8.22-1-arm.hpkg "$(d16 coreutils $R/coreutils_bootstrap-9.9-1-arm.hpkg)"
@@ -145,13 +149,13 @@ if [ -n "${RELEASE:-}" ]; then
 		"$(d16 bash $R/bash_bootstrap-5.3-1-arm.hpkg)"
 		"$(d16 coreutils $R/coreutils_bootstrap-9.9-1-arm.hpkg)"
 		"$(d16 zstd $ZSTD_HPKG)" "$ICU_HPKG" "$SYSLIBS_HPKG"
-		$R/freetype_bootstrap-2.13.3-1-arm.hpkg $R/ncurses6_bootstrap-6.6-1-arm.hpkg)
+		"$FREETYPE_HPKG" $R/ncurses6_bootstrap-6.6-1-arm.hpkg)
 	for f in "$APPS_DIR"/openssl-[0-9]*-arm.hpkg; do base+=("$f"); done
 	list=$(python3 "$(dirname "$0")/release-packages.py" "$RELEASE" "${base[@]}" \
 		-- $RELEASE_DIRS "$R")
 	for f in $list; do
 		case "$(basename "$f")" in
-			zlib-[0-9]*|bash-[0-9]*|coreutils-[0-9]*|zstd-[0-9]*|openssl-[0-9]*) continue ;;
+			zlib-[0-9]*|bash-[0-9]*|coreutils-[0-9]*|zstd-[0-9]*|openssl-[0-9]*|freetype-[0-9]*|freetype_bootstrap-*) continue ;;
 		esac
 		cmds+=("cp -f :$f $P/$(basename "$f")")
 	done
@@ -161,7 +165,7 @@ elif [ -n "$APPS_DIR" ]; then
 		[ -f "$f" ] || continue
 		# zlib, bash, coreutils e zstd sono gia' stati messi sopra
 		case "$(basename "$f")" in
-			zlib-[0-9]*|bash-[0-9]*|coreutils-[0-9]*|zstd-[0-9]*) continue ;;
+			zlib-[0-9]*|bash-[0-9]*|coreutils-[0-9]*|zstd-[0-9]*|freetype-[0-9]*) continue ;;
 		esac
 		if ! "$T_TOOLS/package/package" list "$f" > /dev/null 2>&1; then
 			echo "pacchetto non valido, saltato: $(basename "$f")" >&2
