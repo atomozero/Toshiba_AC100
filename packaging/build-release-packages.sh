@@ -31,6 +31,7 @@ ONLY=${ONLY:-}
 want() { [ -z "$ONLY" ] || [[ " $ONLY " == *" $1 "* ]]; }
 INSTALL_VERSION=1.1.1
 KEYS_VERSION=1.0.0
+SALAGIOCHI_VERSION=1.1.0
 . "$HOME/haiku-arm/apps-extra/scripts/env.sh"
 SALAGIOCHI=${SALAGIOCHI:-$HOME/haiku-arm/salagiochi}
 if want salagiochi; then
@@ -233,10 +234,10 @@ mkdir -p "$ST/data/licenses"
 cp "$HERE/packaging/salagiochi/licenses/"* "$ST/data/licenses/"
 cat > "$W/salagiochi.PackageInfo" <<EOF
 name			salagiochi
-version			1.0.0-1
+version			$SALAGIOCHI_VERSION-1
 architecture	arm
 summary			"Games for children, with the gamepad or the keyboard"
-description		"SalaGiochi shows the games in big pictures and starts them with the libretro cores it comes with: NES, Game Boy (Color, Advance), Mega Drive, Master System, Game Gear, Super Nintendo, arcade, Vectrex, PlayStation, Nintendo DS and TIC-80. No games are included: \"Add games\" puts the game files dropped on it in the right place. Built from commit $COMMIT."
+description		"SalaGiochi shows the games in big pictures and starts them with the libretro cores it comes with: NES, Game Boy (Color, Advance), Mega Drive, 32X, Master System, Game Gear, Super Nintendo, arcade, Vectrex, PlayStation, Nintendo DS and TIC-80. No games are included: \"Add games\" puts the game files dropped on it in the right place. Built from commit $COMMIT."
 packager		"atomozero <bernardi.andrea@gmail.com>"
 vendor			"atomozero"
 copyrights		{
@@ -254,8 +255,8 @@ urls			{
 	"https://github.com/atomozero/Toshiba_AC100"
 }
 provides		{
-	salagiochi = 1.0.0
-	app:SalaGiochi = 1.0.0
+	salagiochi = $SALAGIOCHI_VERSION
+	app:SalaGiochi = $SALAGIOCHI_VERSION
 }
 requires		{
 	haiku
@@ -263,13 +264,13 @@ requires		{
 }
 EOF
 bash "$HOME/haiku-arm/apps-extra/scripts/mkpkg.sh" "$ST" "$W/salagiochi.PackageInfo" \
-	"$OUTDIR/salagiochi-1.0.0-1-arm.hpkg"
+	"$OUTDIR/salagiochi-$SALAGIOCHI_VERSION-1-arm.hpkg"
 fi
 
 FIX=()
 want ac100_keys && FIX+=("$OUTDIR/ac100_keys-$KEYS_VERSION-1-arm.hpkg")
 want ac100_install && FIX+=("$OUTDIR/ac100_install-$INSTALL_VERSION-1-arm.hpkg")
-want salagiochi && FIX+=("$OUTDIR/salagiochi-1.0.0-1-arm.hpkg")
+want salagiochi && FIX+=("$OUTDIR/salagiochi-$SALAGIOCHI_VERSION-1-arm.hpkg")
 for f in "${FIX[@]}"; do
 	rm -f "$OUTDIR/orig/$(basename "$f")"
 done

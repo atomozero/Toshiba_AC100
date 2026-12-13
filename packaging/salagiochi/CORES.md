@@ -9,7 +9,7 @@ from the projects below, each under its own license. No games are included.
 | fceumm | NES, Famicom Disk System | https://github.com/libretro/libretro-fceumm | GPL v2 |
 | gambatte | Game Boy, Game Boy Color | https://github.com/libretro/gambatte-libretro | GPL v2 |
 | gpsp | Game Boy Advance | https://github.com/libretro/gpsp | GPL v2 |
-| picodrive | Mega Drive, Master System, Game Gear | https://github.com/libretro/picodrive | PicoDrive license (free, non-commercial) |
+| picodrive | Mega Drive, 32X, Master System, Game Gear | https://github.com/libretro/picodrive (2.05, with picodrive-haiku.patch of SalaGiochi) | PicoDrive license (free, non-commercial) |
 | snes9x2005 | Super Nintendo | https://github.com/libretro/snes9x2005 | Snes9x license (free, non-commercial) |
 | mame2003_plus | arcade | https://github.com/libretro/mame2003-plus-libretro | MAME license (free, non-commercial) |
 | vecx | Vectrex | https://github.com/libretro/libretro-vecx | GPL v3 |
