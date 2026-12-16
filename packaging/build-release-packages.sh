@@ -31,7 +31,7 @@ ONLY=${ONLY:-}
 want() { [ -z "$ONLY" ] || [[ " $ONLY " == *" $1 "* ]]; }
 INSTALL_VERSION=1.1.1
 KEYS_VERSION=1.0.0
-SALAGIOCHI_VERSION=1.1.0
+SALAGIOCHI_VERSION=1.1.1
 . "$HOME/haiku-arm/apps-extra/scripts/env.sh"
 SALAGIOCHI=${SALAGIOCHI:-$HOME/haiku-arm/salagiochi}
 if want salagiochi; then
