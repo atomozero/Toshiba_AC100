@@ -1,0 +1,49 @@
+From aa4788ebff324f8814471c266d143c009ac4e446 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Thu, 17 Dec 2026 23:42:59 +0100
+Subject: [PATCH 10/12] nvec: have the EC hand over one touchpad packet at a
+ time
+
+With PS2_AUTO_RECEIVE_N 6, as in Linux, the EC sends two 3 byte packets
+together, so every packet waits for the next one and the pointer moves
+in pairs, every 20-25 ms. With 3 each packet comes on its own, every
+12.8 ms (median) on the AC100.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ src/add-ons/kernel/busses/i2c/nvec/nvec.cpp | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp b/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp
+index 3edc03e5f4..3b67974a9f 100644
+--- a/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp
++++ b/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp
+@@ -1029,11 +1029,9 @@ static const uint8 kMouseDefaults[] = { NVEC_PS2, PS2_SEND_COMMAND, 0xf6, 1 };
+ static const uint8 kMouseEnable[] = { NVEC_PS2, PS2_SEND_COMMAND, 0xf4, 1 };
+ 
+ // The defaults (4 counts/mm, 100 reports/s) move the pointer in coarse
+-// steps, and the EC hands the bytes over two packets at a time, so at
+-// 100/s the pointer only moves every 20 ms or so. 8 counts/mm and 200/s
+-// give finer and more frequent steps. Both can be set in the "nvec" driver
+-// settings: touchpad_resolution 0-3 (1, 2, 4 or 8 counts/mm) and
+-// touchpad_rate (10-200 reports/s).
++// steps; 8 counts/mm gives steps half as large. Both can be set in the
++// "nvec" driver settings: touchpad_resolution 0-3 (1, 2, 4 or 8 counts/mm)
++// and touchpad_rate (10-200 reports/s).
+ static uint8 sTouchpadResolution = 3;
+ static uint8 sTouchpadRate = 200;
+ 
+@@ -1547,7 +1545,9 @@ start_ec(nvec_device* device)
+ 	// first left it silent after a warm boot.
+ 	static const uint8 kMouseStopStream[] = { NVEC_PS2,
+ 		PS2_CANCEL_AUTO_RECEIVE };
+-	static const uint8 kMouseStream[] = { NVEC_PS2, PS2_AUTO_RECEIVE_N, 6 };
++	// one 3 byte packet at a time: with 6 (as in Linux) the EC holds every
++	// packet back until the next one comes, and the pointer moves in pairs
++	static const uint8 kMouseStream[] = { NVEC_PS2, PS2_AUTO_RECEIVE_N, 3 };
+ 	static const uint8 kMouseReset[] = { NVEC_PS2, PS2_SEND_COMMAND, 0xff,
+ 		3 };
+ 
+-- 
+2.39.5
+

@@ -1,0 +1,69 @@
+From 2a5feeb37f3d8471097ead4b533f2f654be208f9 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Thu, 17 Dec 2026 23:42:59 +0100
+Subject: [PATCH 12/12] nvec: the touchpad's real range, and a lifted finger
+
+The AC100's Elantech touchpad answers a range of 1134 x 378, but sends
+positions up to twice that: half of the pad pinned the pointer to the
+edge. Take twice the range it tells.
+
+A lifted finger came with the last position and a pressure of 0, and
+with a minimum pressure of 0 the movement maker took it for a touch:
+the next touch went on from where the finger had left, and the pointer
+jumped back. Send no position and no pressure then, with a minimum
+pressure of 1.
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ src/add-ons/kernel/busses/i2c/nvec/nvec.cpp | 21 +++++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp b/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp
+index f3233e6e04..496bf81f50 100644
+--- a/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp
++++ b/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp
+@@ -1188,9 +1188,14 @@ handle_absolute_packet(nvec_device* device, const uint8* packet)
+ 	touchpad_movement event;
+ 	memset(&event, 0, sizeof(event));
+ 	event.buttons = packet[0] & 3;
+-	event.xPosition = x;
+-	event.yPosition = y;
+-	event.zPressure = (packet[1] & 0xf0) | (packet[4] >> 4);
++	if (fingers != 0) {
++		event.xPosition = x;
++		event.yPosition = y;
++		event.zPressure = (packet[1] & 0xf0) | (packet[4] >> 4);
++	}
++	// else no position and no pressure: the movement maker takes the
++	// finger as lifted only then, and the next touch starts a new movement
++	// instead of going on from where the finger left
+ 	event.fingers = (1 << fingers) - 1;
+ 	// The movement maker reads the width as the Synaptics touchpads report
+ 	// it: 0 for two fingers, 1 for three, 4-7 for one finger of normal
+@@ -1904,8 +1909,11 @@ setup_absolute_mode(nvec_device* device)
+ 
+ 	if (elantech_query(device, 0x00, answer) != B_OK)
+ 		return B_ERROR;
+-	uint32 xMax = (answer[0] & 0x0f) << 8 | answer[1];
+-	uint32 yMax = (answer[0] & 0xf0) << 4 | answer[2];
++	// The AC100's touchpad answers 1134 x 378, but its positions go up to
++	// twice that (2252 x 743 were seen, at any resolution): with the range
++	// it tells, half of the pad pinned the pointer to the edge.
++	uint32 xMax = ((answer[0] & 0x0f) << 8 | answer[1]) * 2;
++	uint32 yMax = ((answer[0] & 0xf0) << 4 | answer[2]) * 2;
+ 	if (xMax == 0 || yMax == 0)
+ 		return B_ERROR;
+ 
+@@ -1929,7 +1937,8 @@ setup_absolute_mode(nvec_device* device)
+ 	device->specs.areaEndX = xMax;
+ 	device->specs.areaStartY = 0;
+ 	device->specs.areaEndY = yMax;
+-	device->specs.minPressure = 0;
++	device->specs.minPressure = 1;
++		// ps2_elantech has 0, which takes a lifted finger for a touch
+ 	device->specs.realMaxPressure = 50;
+ 	device->specs.maxPressure = 255;
+ 	TRACE_ALWAYS("Elantech touchpad %#" B_PRIx32 " in absolute mode, "
+-- 
+2.39.5
+

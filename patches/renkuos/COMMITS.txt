@@ -259,3 +259,7 @@ b56e4aa122 2026-12-05 usb_webcam: build the USB Video Class support
 73b2476e49 2026-12-07 usb_webcam: take uncompressed UVC frames when they are fast enough
 42f4738426 2026-12-08 kernel/arm: a reboot resets the Tegra chip by default
 91af95053e 2026-12-07 Bluetooth preferences: find the device menu item by its device
+6dd743a6be 2026-12-17 nvec: finer touchpad steps, 8 counts/mm at 200 reports/s
+aa4788ebff 2026-12-17 nvec: have the EC hand over one touchpad packet at a time
+de3507a4a3 2026-12-17 nvec: the touchpad in Elantech absolute mode
+2a5feeb37f 2026-12-17 nvec: the touchpad's real range, and a lifted finger
