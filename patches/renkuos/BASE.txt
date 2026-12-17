@@ -1,3 +1,4 @@
 base: ade16c2fbad4af6f8386ce501a9e78a49a0b7b01 (RenkuOS/Source main, Merge pull request #1022 from ablyssx74/tracker-wrap-icon-names)
 apply: git checkout -b ac100 ade16c2fba && git apply --index patches/renkuos/0001-*.patch && git commit -m "AC100 tree at the merge of RenkuOS main" && git am $(ls patches/renkuos/0*.patch | tail -n +2)
 result: identical to the tree of the AC100 branch 91af95053eb5c07102f454782de407f2b65b179f, from which hrev60107+2268 was built
+since: 0009-0012, the touchpad in Elantech absolute mode, on top of 91af95053e (not in a release image yet)

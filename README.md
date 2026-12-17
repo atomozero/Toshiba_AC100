@@ -44,6 +44,7 @@ needs a modified U-Boot, are in [INSTALL.md](INSTALL.md#installing-on-the-intern
 | 1024x600 screen: native 32-bit `tegra_dc` driver, hardware cursor, video overlay, panel off with the screen saver | works |
 | HDMI output (screen mirror at 720p, audio, cursor, full-screen video) | works |
 | Keyboard and touchpad (EC over NVEC), battery, power button, lid, brightness | works |
+| Touchpad in Elantech absolute mode: two finger scrolling, taps, Touchpad preferences (patches 0009-0012, after hrev60107+2268) | works |
 | microSD and eMMC (SDHCI, ADMA2 scatter-gather) | works |
 | USB (EHCI, UTMI and ULPI PHYs) | works |
 | Ralink RT3070 Wi-Fi (`ralinkwifi`), WPA2 | works |

@@ -1,0 +1,137 @@
+From 6dd743a6be30c4dad126482fcb984afc78d436d8 Mon Sep 17 00:00:00 2001
+From: atomozero <bernardi.andrea@gmail.com>
+Date: Thu, 17 Dec 2026 23:42:58 +0100
+Subject: [PATCH 09/12] nvec: finer touchpad steps, 8 counts/mm at 200
+ reports/s
+
+At the PS/2 defaults (4 counts/mm, 100 reports/s) the AC100's touchpad
+moves the pointer in coarse steps, and since the EC hands the bytes over
+two packets at a time the pointer only moves every 20 ms or so. Set 8
+counts/mm and 200 reports/s after the defaults, at start and after the
+touchpad resets itself. Both can be changed in the nvec driver settings
+(touchpad_resolution, touchpad_rate).
+
+Signed-off-by: atomozero <bernardi.andrea@gmail.com>
+---
+ src/add-ons/kernel/busses/i2c/nvec/nvec.cpp | 66 ++++++++++++++++++++-
+ 1 file changed, 63 insertions(+), 3 deletions(-)
+
+diff --git a/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp b/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp
+index 0c602cbe07..3edc03e5f4 100644
+--- a/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp
++++ b/src/add-ons/kernel/busses/i2c/nvec/nvec.cpp
+@@ -20,10 +20,12 @@
+ 
+ #include <new>
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
+ 
+ #include <ByteOrder.h>
+ #include <KernelExport.h>
++#include <driver_settings.h>
+ #include <device_manager.h>
+ #include <bus/FDT.h>
+ 
+@@ -1026,6 +1028,63 @@ handle_key_event(nvec_device* device, const nvec_msg* message)
+ static const uint8 kMouseDefaults[] = { NVEC_PS2, PS2_SEND_COMMAND, 0xf6, 1 };
+ static const uint8 kMouseEnable[] = { NVEC_PS2, PS2_SEND_COMMAND, 0xf4, 1 };
+ 
++// The defaults (4 counts/mm, 100 reports/s) move the pointer in coarse
++// steps, and the EC hands the bytes over two packets at a time, so at
++// 100/s the pointer only moves every 20 ms or so. 8 counts/mm and 200/s
++// give finer and more frequent steps. Both can be set in the "nvec" driver
++// settings: touchpad_resolution 0-3 (1, 2, 4 or 8 counts/mm) and
++// touchpad_rate (10-200 reports/s).
++static uint8 sTouchpadResolution = 3;
++static uint8 sTouchpadRate = 200;
++
++
++static void
++load_touchpad_settings()
++{
++	void* handle = load_driver_settings("nvec");
++	if (handle == NULL)
++		return;
++
++	const char* value = get_driver_parameter(handle, "touchpad_resolution",
++		NULL, NULL);
++	if (value != NULL) {
++		int resolution = strtol(value, NULL, 10);
++		if (resolution >= 0 && resolution <= 3)
++			sTouchpadResolution = resolution;
++	}
++	value = get_driver_parameter(handle, "touchpad_rate", NULL, NULL);
++	if (value != NULL) {
++		// the rates PS/2 mice accept
++		static const int kRates[] = { 10, 20, 40, 60, 80, 100, 200 };
++		int rate = strtol(value, NULL, 10);
++		for (size_t i = 0; i < B_COUNT_OF(kRates); i++) {
++			if (rate == kRates[i])
++				sTouchpadRate = rate;
++		}
++	}
++	unload_driver_settings(handle);
++}
++
++
++/*!	Puts the touchpad in its default mode with our resolution and rate. It
++	does not enable its reports.
++*/
++static void
++configure_touchpad(nvec_device* device)
++{
++	const uint8 setResolution[] = { NVEC_PS2, PS2_SEND_COMMAND, 0xe8, 1 };
++	const uint8 resolution[] = { NVEC_PS2, PS2_SEND_COMMAND,
++		sTouchpadResolution, 1 };
++	const uint8 setRate[] = { NVEC_PS2, PS2_SEND_COMMAND, 0xf3, 1 };
++	const uint8 rate[] = { NVEC_PS2, PS2_SEND_COMMAND, sTouchpadRate, 1 };
++
++	nvec_write(device, kMouseDefaults, sizeof(kMouseDefaults));
++	nvec_write(device, setResolution, sizeof(setResolution));
++	nvec_write(device, resolution, sizeof(resolution));
++	nvec_write(device, setRate, sizeof(setRate));
++	nvec_write(device, rate, sizeof(rate));
++}
++
+ 
+ static void
+ log_mouse(nvec_device* device, uint8 byte, uint8 flags, uint8 position)
+@@ -1058,7 +1117,7 @@ handle_mouse_byte(nvec_device* device, uint8 byte)
+ 		device->packetPosition = 0;
+ 		log_mouse(device, byte, NVEC_MOUSE_LOG_RESET, position);
+ 		TRACE_ALWAYS("the touchpad was reset, enabling it again\n");
+-		nvec_write(device, kMouseDefaults, sizeof(kMouseDefaults));
++		configure_touchpad(device);
+ 		nvec_write(device, kMouseEnable, sizeof(kMouseEnable));
+ 		return;
+ 	}
+@@ -1484,7 +1543,7 @@ start_ec(nvec_device* device)
+ 	static const uint8 kKeyboardLEDs[] = { NVEC_KBD, KBD_SET_LEDS, 0 };
+ 	// touchpad: the EC keeps its state while the machine is off. Stop it
+ 	// streaming, reset it (answers fa aa 00), set the default (3 byte packet)
+-	// mode and enable it, then have the EC stream its bytes to us: streaming
++	// mode with our resolution and rate and enable it, then have the EC stream its bytes to us: streaming
+ 	// first left it silent after a warm boot.
+ 	static const uint8 kMouseStopStream[] = { NVEC_PS2,
+ 		PS2_CANCEL_AUTO_RECEIVE };
+@@ -1511,7 +1570,7 @@ start_ec(nvec_device* device)
+ 
+ 	nvec_write(device, kMouseStopStream, sizeof(kMouseStopStream));
+ 	nvec_write(device, kMouseReset, sizeof(kMouseReset));
+-	nvec_write(device, kMouseDefaults, sizeof(kMouseDefaults));
++	configure_touchpad(device);
+ 	nvec_write(device, kMouseEnable, sizeof(kMouseEnable));
+ 	nvec_write(device, kMouseStream, sizeof(kMouseStream));
+ }
+@@ -2111,6 +2170,7 @@ nvec_init_driver(device_node* node, void** _cookie)
+ 	resume_thread(device->rxThread);
+ 	resume_thread(device->txThread);
+ 
++	load_touchpad_settings();
+ 	start_ec(device);
+ 
+ 	device->pollThread = spawn_kernel_thread(poll_thread, "nvec poll",
+-- 
+2.39.5
+
